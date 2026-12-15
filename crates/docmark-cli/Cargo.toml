@@ -1,0 +1,11 @@
+# The `docmark` binary. Subcommands arrive in Milestone 4.
+[package]
+name = "docmark-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "docmark"
+path = "src/main.rs"
+

@@ -1,0 +1,9 @@
+# Workspace root: shared settings live here so every crate stays in step.
+[workspace]
+resolver = "2"
+members = ["crates/docmark-core", "crates/docmark-cli", "tests"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"

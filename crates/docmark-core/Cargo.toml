@@ -1,0 +1,10 @@
+# The engine. Keep dependencies minimal so it also compiles to WASM.
+[package]
+name = "docmark-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+

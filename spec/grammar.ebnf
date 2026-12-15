@@ -1,0 +1,23 @@
+(* DocMark grammar draft: the contract for the Milestone 2 parser. *)
+document    = { blank } , [ meta ] , { block | blank } ;
+meta        = "@meta {" , newline , { key , ":" , value , newline } , "}" , newline ;
+value       = string | number | "true" | "false" | "[" , [ string , { "," , string } ] , "]" ;
+
+block       = heading | fenced | list | paragraph ;
+heading     = 1..6 * "#" , " " , text , [ " {#" , id , "}" ] , newline ;
+
+(* A closer has exactly as many colons as its opener, so "::::" can wrap ":::". *)
+fenced      = fence , type , [ " " , attributes ] , newline , body , fence , newline ;
+fence       = ":::" , { ":" } ;
+type        = "code" | "math" | "callout" | "table" | "columns" ;
+attributes  = "[" , key , '="' , chars , '"' , { " " , key , '="' , chars , '"' } , "]" ;
+
+(* Body rules by type:
+   code, math : raw text
+   callout    : blocks
+   table      : lines of "| cell | cell |"; first line is the header; "\|" is a literal pipe
+   columns    : blocks, with a line containing only "+++" between columns *)
+
+list        = item , { item } ;                 (* nest by indenting 2 spaces *)
+item        = ( "-" | "*" | digit , { digit } , "." ) , " " , text , newline ;
+paragraph   = text , newline , { text , newline } ;

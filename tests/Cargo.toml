@@ -1,0 +1,33 @@
+# A separate crate that holds every test, away from the source code.
+[package]
+name = "docmark-tests"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false # test code is never released
+
+[dependencies]
+
+[dev-dependencies]
+docmark-core = { path = "../crates/docmark-core" }
+serde_json = "1"
+
+# One entry per test file, since they live in suite/ instead of tests/.
+[lib]
+path = "lib.rs"
+
+[[test]]
+name = "ast"
+path = "suite/ast.rs"
+
+[[test]]
+name = "span"
+path = "suite/span.rs"
+
+[[test]]
+name = "diagnostic"
+path = "suite/diagnostic.rs"
+
+[[test]]
+name = "cli"
+path = "suite/cli.rs"
