@@ -1,0 +1,243 @@
+//! Inline parser: `**bold**`, `*italic*`, `` `code` ``, `[label](url)`
+//! and backslash escapes.
+//!
+//! It reads the text once, keeping a stack of markers that are still open.
+//! A marker that never closes is plain text, so this can never fail.
+
+use crate::ast::Inline;
+
+/// Limit on open markers. It keeps the tree shallow and parsing fast.
+const MAX_OPEN: usize = 16;
+/// Longest link target. It stops hostile input from causing slow rescans.
+const MAX_URL: usize = 2048;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Marker {
+    Root,
+    Bold,
+    Italic,
+    Link,
+}
+
+impl Marker {
+    /// How the marker looks in the source.
+    fn literal(self) -> &'static str {
+        match self {
+            Marker::Root => "",
+            Marker::Bold => "**",
+            Marker::Italic => "*",
+            Marker::Link => "[",
+        }
+    }
+}
+
+/// One open marker and what has been read inside it.
+struct Frame {
+    marker: Marker,
+    out: Vec<Inline>,
+}
+
+/// Turn one piece of text into inline nodes.
+pub fn parse_inlines(text: &str) -> Vec<Inline> {
+    // The first frame is the result itself and is never removed.
+    let mut stack = vec![Frame {
+        marker: Marker::Root,
+        out: Vec::new(),
+    }];
+    let mut pos = 0;
+
+    while let Some(c) = text[pos..].chars().next() {
+        let rest = &text[pos..];
+        match c {
+            '\\' => match rest[1..].chars().next() {
+                // A backslash makes the next punctuation mark ordinary.
+                Some(next) if next.is_ascii_punctuation() => {
+                    push_text(&mut stack, &rest[1..2]);
+                    pos += 2;
+                }
+                _ => {
+                    push_text(&mut stack, "\\");
+                    pos += 1;
+                }
+            },
+            // Code wins over everything: nothing inside it is formatted.
+            '`' => match rest[1..].find('`') {
+                Some(len) if len > 0 => {
+                    push(&mut stack, Inline::Code(rest[1..=len].to_string()));
+                    pos += len + 2;
+                }
+                _ => {
+                    push_text(&mut stack, "`");
+                    pos += 1;
+                }
+            },
+            '*' => pos += star(&mut stack, text, pos),
+            '[' => {
+                open(&mut stack, Marker::Link);
+                pos += 1;
+            }
+            ']' => pos += close_link(&mut stack, rest),
+            _ => {
+                push_text(&mut stack, &rest[..c.len_utf8()]);
+                pos += c.len_utf8();
+            }
+        }
+    }
+
+    // Whatever is still open was never closed.
+    while stack.len() > 1 {
+        let top = stack.len() - 1;
+        flatten(&mut stack, top);
+    }
+    stack.pop().map(|f| f.out).unwrap_or_default()
+}
+
+/// Handle `*` or `**`. Returns the number of bytes used.
+fn star(stack: &mut Vec<Frame>, text: &str, pos: usize) -> usize {
+    let rest = &text[pos..];
+    // A closer must touch the text before it; an opener the text after it.
+    let after_text = text[..pos]
+        .chars()
+        .next_back()
+        .is_some_and(|c| !c.is_whitespace());
+    let mut marker = if rest.starts_with("**") {
+        Marker::Bold
+    } else {
+        Marker::Italic
+    };
+    // In "***", close the inner italic before the outer bold.
+    let italic_on_top = stack.last().is_some_and(|f| f.marker == Marker::Italic);
+    if after_text && italic_on_top && rest.starts_with("***") {
+        marker = Marker::Italic;
+    }
+    let len = marker.literal().len();
+    let before_text = rest[len..]
+        .chars()
+        .next()
+        .is_some_and(|c| !c.is_whitespace());
+
+    if after_text {
+        let found = stack.iter().rposition(|f| f.marker == marker);
+        // Empty pairs like "****" stay as text.
+        if let Some(i) = found.filter(|&i| i + 1 < stack.len() || !stack[i].out.is_empty()) {
+            while stack.len() > i + 1 {
+                flatten(stack, stack.len() - 1);
+            }
+            if let Some(frame) = stack.pop() {
+                let node = if marker == Marker::Bold {
+                    Inline::Bold(frame.out)
+                } else {
+                    Inline::Italic(frame.out)
+                };
+                push(stack, node);
+            }
+            return len;
+        }
+    }
+    if before_text {
+        open(stack, marker);
+    } else {
+        push_text(stack, marker.literal());
+    }
+    len
+}
+
+/// Handle `]`, which may finish a link. Returns the number of bytes used.
+fn close_link(stack: &mut Vec<Frame>, rest: &str) -> usize {
+    let Some(mut i) = stack.iter().rposition(|f| f.marker == Marker::Link) else {
+        push_text(stack, "]");
+        return 1;
+    };
+    while stack.len() > i + 1 {
+        flatten(stack, stack.len() - 1);
+    }
+    let Some((url, used)) = link_target(&rest[1..]) else {
+        // Just brackets, not a link.
+        flatten(stack, i);
+        push_text(stack, "]");
+        return 1;
+    };
+    // Links cannot contain links, so outer "[" markers become text.
+    while let Some(outer) = stack[..i].iter().rposition(|f| f.marker == Marker::Link) {
+        flatten(stack, outer);
+        i -= 1;
+    }
+    if let Some(frame) = stack.pop() {
+        let url = url.to_string();
+        push(
+            stack,
+            Inline::Link {
+                label: frame.out,
+                url,
+            },
+        );
+    }
+    1 + used
+}
+
+/// Read `(url)`. Returns the URL and the bytes used, brackets included.
+/// The URL may hold balanced brackets but no whitespace.
+fn link_target(input: &str) -> Option<(&str, usize)> {
+    let body = input.strip_prefix('(')?;
+    let mut depth = 0usize;
+    for (i, c) in body.char_indices() {
+        if i > MAX_URL || c.is_whitespace() {
+            return None;
+        }
+        match c {
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            ')' => return (i > 0).then(|| (&body[..i], i + 2)),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Start a new frame, or keep the marker as text if too many are open.
+fn open(stack: &mut Vec<Frame>, marker: Marker) {
+    if stack.len() > MAX_OPEN {
+        push_text(stack, marker.literal());
+    } else {
+        stack.push(Frame {
+            marker,
+            out: Vec::new(),
+        });
+    }
+}
+
+/// Give up on the frame at `i`: its marker becomes ordinary text.
+fn flatten(stack: &mut Vec<Frame>, i: usize) {
+    let frame = stack.remove(i);
+    let target = &mut stack[i - 1].out;
+    append_text(target, frame.marker.literal());
+    for node in frame.out {
+        match node {
+            Inline::Text(text) => append_text(target, &text),
+            other => target.push(other),
+        }
+    }
+}
+
+/// Add a node to the innermost frame.
+fn push(stack: &mut [Frame], node: Inline) {
+    if let Some(frame) = stack.last_mut() {
+        frame.out.push(node);
+    }
+}
+
+/// Add text to the innermost frame.
+fn push_text(stack: &mut [Frame], text: &str) {
+    if let Some(frame) = stack.last_mut() {
+        append_text(&mut frame.out, text);
+    }
+}
+
+/// Join neighbouring text, so "a" + "b" is one node.
+fn append_text(out: &mut Vec<Inline>, text: &str) {
+    match out.last_mut() {
+        Some(Inline::Text(last)) => last.push_str(text),
+        _ if !text.is_empty() => out.push(Inline::Text(text.to_string())),
+        _ => {}
+    }
+}

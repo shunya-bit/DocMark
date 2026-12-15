@@ -1,11 +1,11 @@
 //! Block parser: turns the lexer's labelled lines into a `Document`.
 //!
 //! It never stops at the first mistake. Each problem becomes a `Diagnostic`
-//! and parsing carries on. Inline formatting (bold, links, ...) is not
-//! parsed yet, so all text is kept as `Inline::Text`.
+//! and parsing carries on. Text inside blocks goes to the inline parser.
 
 use crate::ast::{Block, CalloutKind, Document, Inline, MetaBlock, MetaValue};
 use crate::diagnostic::{Code, Diagnostic};
+use crate::inline::parse_inlines;
 use crate::lexer::{lex, Line, LineKind};
 use crate::span::Span;
 use std::collections::BTreeMap;
@@ -83,7 +83,7 @@ impl<'a> Parser<'a> {
                 out.push(Block::Heading {
                     level,
                     id: id.map(|s| self.text(s).to_string()),
-                    inlines: plain(self.text(text)),
+                    inlines: parse_inlines(self.text(text)),
                     span: line.span,
                 });
             }
@@ -125,7 +125,7 @@ impl<'a> Parser<'a> {
             self.pos += 1;
         }
         Block::Paragraph {
-            inlines: plain(&parts.join("\n")),
+            inlines: parse_inlines(&parts.join("\n")),
             span,
         }
     }
@@ -161,7 +161,7 @@ impl<'a> Parser<'a> {
             self.pos += 1;
             span = span.merge(line.span);
             items.push(vec![Block::Paragraph {
-                inlines: plain(self.text(text)),
+                inlines: parse_inlines(self.text(text)),
                 span: text,
             }]);
         }
@@ -342,7 +342,7 @@ impl<'a> Parser<'a> {
                 self.error(Code::DM030, "A row must start and end with |", line);
                 continue;
             };
-            let cells: Vec<Vec<Inline>> = cells.iter().map(|c| plain(c)).collect();
+            let cells: Vec<Vec<Inline>> = cells.iter().map(|c| parse_inlines(c)).collect();
             match &headers {
                 None => headers = Some(cells),
                 Some(head) => {
@@ -404,15 +404,6 @@ impl<'a> Parser<'a> {
         }
         self.error(Code::DM010, "Unclosed @meta", open.span);
         MetaBlock { entries, span }
-    }
-}
-
-/// Wrap text as inlines. The inline parser will replace this.
-fn plain(text: &str) -> Vec<Inline> {
-    if text.is_empty() {
-        Vec::new()
-    } else {
-        vec![Inline::Text(text.to_string())]
     }
 }
 
