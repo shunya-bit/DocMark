@@ -17,12 +17,22 @@ pub enum Severity {
 pub enum Code {
     /// `@meta` is not the first non-blank construct.
     DM001,
+    /// Unknown block type after `:::`.
+    DM002,
+    /// Badly written block attributes.
+    DM003,
+    /// Badly written line inside `@meta`.
+    DM004,
     /// A `:::` block was never closed.
     DM010,
+    /// A closing fence with no matching opener.
+    DM011,
     /// Two headings share one `{#id}`.
     DM020,
     /// A table row has the wrong number of cells.
     DM030,
+    /// Missing or unknown callout type.
+    DM031,
 }
 
 /// One problem found in a file: what, how serious, and where.

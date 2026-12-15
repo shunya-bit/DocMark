@@ -31,3 +31,7 @@ path = "suite/diagnostic.rs"
 [[test]]
 name = "cli"
 path = "suite/cli.rs"
+
+[[test]]
+name = "lexer"
+path = "suite/lexer.rs"

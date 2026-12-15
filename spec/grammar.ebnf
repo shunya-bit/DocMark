@@ -1,10 +1,12 @@
-(* DocMark grammar draft: the contract for the Milestone 2 parser. *)
+(* DocMark grammar: the contract for the lexer and parser. *)
 document    = { blank } , [ meta ] , { block | blank } ;
 meta        = "@meta {" , newline , { key , ":" , value , newline } , "}" , newline ;
 value       = string | number | "true" | "false" | "[" , [ string , { "," , string } ] , "]" ;
 
+(* Only list items may be indented. Trailing whitespace is ignored. *)
 block       = heading | fenced | list | paragraph ;
 heading     = 1..6 * "#" , " " , text , [ " {#" , id , "}" ] , newline ;
+id          = ( letter | digit | "-" | "_" ) , { letter | digit | "-" | "_" } ;
 
 (* A closer has exactly as many colons as its opener, so "::::" can wrap ":::". *)
 fenced      = fence , type , [ " " , attributes ] , newline , body , fence , newline ;
@@ -21,3 +23,13 @@ attributes  = "[" , key , '="' , chars , '"' , { " " , key , '="' , chars , '"' 
 list        = item , { item } ;                 (* nest by indenting 2 spaces *)
 item        = ( "-" | "*" | digit , { digit } , "." ) , " " , text , newline ;
 paragraph   = text , newline , { text , newline } ;
+
+(* Inline formatting, used in headings, paragraphs, items and table cells. *)
+text        = { inline } ;
+inline      = bold | italic | code_span | link | escape | plain ;
+bold        = "**" , text , "**" ;
+italic      = "*" , text , "*" ;
+code_span   = "`" , chars , "`" ;               (* no formatting inside *)
+link        = "[" , text , "](" , url , ")" ;
+escape      = "\" , punctuation ;
+(* A marker with no matching closer is plain text, not an error. *)
