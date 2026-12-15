@@ -4,7 +4,7 @@ name = "docmark-tests"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish = false # test code is never released
+publish = false          # test code is never released
 
 [dependencies]
 
@@ -35,3 +35,7 @@ path = "suite/cli.rs"
 [[test]]
 name = "lexer"
 path = "suite/lexer.rs"
+
+[[test]]
+name = "parser"
+path = "suite/parser_tests.rs"

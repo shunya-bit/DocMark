@@ -1,0 +1,474 @@
+//! Block parser: turns the lexer's labelled lines into a `Document`.
+//!
+//! It never stops at the first mistake. Each problem becomes a `Diagnostic`
+//! and parsing carries on. Inline formatting (bold, links, ...) is not
+//! parsed yet, so all text is kept as `Inline::Text`.
+
+use crate::ast::{Block, CalloutKind, Document, Inline, MetaBlock, MetaValue};
+use crate::diagnostic::{Code, Diagnostic};
+use crate::lexer::{lex, Line, LineKind};
+use crate::span::Span;
+use std::collections::BTreeMap;
+
+/// Limit on nested blocks, so hostile input cannot overflow the stack.
+const MAX_DEPTH: usize = 32;
+
+/// Parse a whole file. Always returns a tree, plus any problems found.
+///
+/// # Panics
+/// If the source is larger than `u32::MAX` bytes (4 GiB).
+pub fn parse(source: &str) -> (Document, Vec<Diagnostic>) {
+    assert!(u32::try_from(source.len()).is_ok(), "file is too large");
+    let mut parser = Parser {
+        source,
+        lines: lex(source),
+        pos: 0,
+        fences: Vec::new(),
+        diagnostics: Vec::new(),
+    };
+
+    // `@meta` only counts if it is the first non-blank line.
+    parser.skip_blank();
+    let meta = match parser.peek() {
+        Some(line) if line.kind == LineKind::MetaStart => Some(parser.meta()),
+        _ => None,
+    };
+
+    let mut blocks = Vec::new();
+    while parser.pos < parser.lines.len() {
+        parser.block(&mut blocks);
+    }
+    (Document { meta, blocks }, parser.diagnostics)
+}
+
+struct Parser<'a> {
+    source: &'a str,
+    lines: Vec<Line>,
+    /// Index of the next unread line.
+    pos: usize,
+    /// Colon counts of the container blocks that are still open.
+    fences: Vec<u32>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl<'a> Parser<'a> {
+    fn peek(&self) -> Option<Line> {
+        self.lines.get(self.pos).copied()
+    }
+
+    /// The source text behind a span.
+    fn text(&self, span: Span) -> &'a str {
+        &self.source[span.start as usize..span.end as usize]
+    }
+
+    fn error(&mut self, code: Code, message: impl Into<String>, span: Span) {
+        self.diagnostics
+            .push(Diagnostic::error(code, message, span));
+    }
+
+    fn skip_blank(&mut self) {
+        while self.peek().is_some_and(|l| l.kind == LineKind::Blank) {
+            self.pos += 1;
+        }
+    }
+
+    /// Read one block (or one blank or bad line) and push it onto `out`.
+    /// Every path moves `pos` forward, so parsing always ends.
+    fn block(&mut self, out: &mut Vec<Block>) {
+        let Some(line) = self.peek() else { return };
+        match line.kind {
+            LineKind::Blank => self.pos += 1,
+            LineKind::Heading { level, text, id } => {
+                self.pos += 1;
+                out.push(Block::Heading {
+                    level,
+                    id: id.map(|s| self.text(s).to_string()),
+                    inlines: plain(self.text(text)),
+                    span: line.span,
+                });
+            }
+            LineKind::ListItem { ordered, .. } => {
+                let list = self.list(line.indent, ordered, 0);
+                out.push(list);
+            }
+            LineKind::FenceOpen {
+                colons,
+                name,
+                attrs,
+            } => self.fenced(line, colons, name, attrs, out),
+            LineKind::FenceClose { .. } => {
+                self.pos += 1;
+                self.error(Code::DM011, "Closing fence has no opener", line.span);
+            }
+            LineKind::MetaStart => {
+                self.error(Code::DM001, "@meta must come first", line.span);
+                // Read it anyway, so its entries do not become paragraphs.
+                self.meta();
+            }
+            LineKind::Text | LineKind::ColumnBreak => out.push(self.paragraph()),
+        }
+    }
+
+    /// Join neighbouring text lines into one paragraph.
+    fn paragraph(&mut self) -> Block {
+        let mut span = self.lines[self.pos].span;
+        let mut parts = Vec::new();
+        while let Some(line) = self.peek() {
+            let is_break = line.kind == LineKind::ColumnBreak;
+            // Inside columns, "+++" belongs to the columns block.
+            let text_like = line.kind == LineKind::Text || (is_break && parts.is_empty());
+            if !text_like {
+                break;
+            }
+            span = span.merge(line.span);
+            parts.push(self.text(line.span).trim());
+            self.pos += 1;
+        }
+        Block::Paragraph {
+            inlines: plain(&parts.join("\n")),
+            span,
+        }
+    }
+
+    /// A run of items at one indent. Items 2+ spaces deeper are nested.
+    fn list(&mut self, indent: u32, ordered: bool, depth: usize) -> Block {
+        let mut span = self.lines[self.pos].span;
+        let mut items: Vec<Vec<Block>> = Vec::new();
+
+        while let Some(line) = self.peek() {
+            let LineKind::ListItem {
+                ordered: kind,
+                text,
+            } = line.kind
+            else {
+                break;
+            };
+            let deeper = line.indent >= indent + 2 && depth < MAX_DEPTH;
+            if deeper {
+                let nested = self.list(line.indent, kind, depth + 1);
+                if let Block::List { span: inner, .. } = &nested {
+                    span = span.merge(*inner);
+                }
+                if let Some(item) = items.last_mut() {
+                    item.push(nested);
+                }
+                continue;
+            }
+            // A dedent, or a switch between bullets and numbers, ends it.
+            if line.indent < indent || kind != ordered {
+                break;
+            }
+            self.pos += 1;
+            span = span.merge(line.span);
+            items.push(vec![Block::Paragraph {
+                inlines: plain(self.text(text)),
+                span: text,
+            }]);
+        }
+        Block::List {
+            ordered,
+            items,
+            span,
+        }
+    }
+
+    /// A `:::type` block. `pos` is on the opening line.
+    fn fenced(&mut self, open: Line, colons: u32, name: Span, attrs: Span, out: &mut Vec<Block>) {
+        self.pos += 1;
+        if self.fences.len() >= MAX_DEPTH {
+            self.error(Code::DM012, "Blocks are nested too deeply", open.span);
+            return;
+        }
+        let name = self.text(name);
+        match name {
+            "code" => {
+                let mut attrs = self.attributes(attrs, &["lang", "file"]);
+                let (lines, span) = self.raw_body(open, colons);
+                out.push(Block::Code {
+                    lang: attrs.remove("lang"),
+                    file: attrs.remove("file"),
+                    content: self.join(&lines),
+                    span,
+                });
+            }
+            "math" => {
+                self.attributes(attrs, &[]);
+                let (lines, span) = self.raw_body(open, colons);
+                out.push(Block::Math {
+                    content: self.join(&lines),
+                    span,
+                });
+            }
+            "table" => {
+                self.attributes(attrs, &[]);
+                let (lines, span) = self.raw_body(open, colons);
+                let table = self.table(&lines, span);
+                out.push(table);
+            }
+            "callout" => {
+                let mut attrs = self.attributes(attrs, &["type", "title"]);
+                let kind = match attrs.get("type").map(String::as_str) {
+                    Some("info") => CalloutKind::Info,
+                    Some("tip") => CalloutKind::Tip,
+                    Some("warning") => CalloutKind::Warning,
+                    Some("danger") => CalloutKind::Danger,
+                    _ => {
+                        let message = "Callout type must be info, tip, warning or danger";
+                        self.error(Code::DM031, message, open.span);
+                        CalloutKind::Info
+                    }
+                };
+                let (mut parts, span) = self.container_body(open, colons, false);
+                out.push(Block::Callout {
+                    kind,
+                    title: attrs.remove("title"),
+                    children: parts.pop().unwrap_or_default(),
+                    span,
+                });
+            }
+            "columns" => {
+                self.attributes(attrs, &[]);
+                let (columns, span) = self.container_body(open, colons, true);
+                out.push(Block::Columns { columns, span });
+            }
+            other => {
+                let message = format!("Unknown block type `{other}`");
+                self.error(Code::DM002, message, open.span);
+                // Keep the content: parse it as if the fences were not there.
+                let (parts, _) = self.container_body(open, colons, false);
+                out.extend(parts.into_iter().flatten());
+            }
+        }
+    }
+
+    /// Lines of a code, math or table block. Nothing inside is interpreted.
+    fn raw_body(&mut self, open: Line, colons: u32) -> (Vec<Span>, Span) {
+        let mut body = Vec::new();
+        let mut span = open.span;
+        while let Some(line) = self.peek() {
+            self.pos += 1;
+            span = span.merge(line.span);
+            if line.kind == (LineKind::FenceClose { colons }) {
+                return (body, span);
+            }
+            body.push(line.span);
+        }
+        self.error(Code::DM010, "Unclosed block", open.span);
+        (body, span)
+    }
+
+    fn join(&self, lines: &[Span]) -> String {
+        let lines: Vec<&str> = lines.iter().map(|&s| self.text(s)).collect();
+        lines.join("\n")
+    }
+
+    /// Blocks inside a callout or columns. With `split`, "+++" starts a
+    /// new group; otherwise there is exactly one group.
+    fn container_body(&mut self, open: Line, colons: u32, split: bool) -> (Vec<Vec<Block>>, Span) {
+        self.fences.push(colons);
+        let mut parts = vec![Vec::new()];
+        let mut span = open.span;
+        let mut closed = false;
+
+        while let Some(line) = self.peek() {
+            if let LineKind::FenceClose { colons: found } = line.kind {
+                if found == colons {
+                    self.pos += 1;
+                    span = span.merge(line.span);
+                    closed = true;
+                    break;
+                }
+                // It closes an outer block, so this one was never closed.
+                if self.fences.contains(&found) {
+                    break;
+                }
+            }
+            if split && line.kind == LineKind::ColumnBreak {
+                self.pos += 1;
+                parts.push(Vec::new());
+            } else if let Some(current) = parts.last_mut() {
+                self.block(current);
+            }
+            span = span.merge(self.lines[self.pos - 1].span);
+        }
+
+        self.fences.pop();
+        if !closed {
+            self.error(Code::DM010, "Unclosed block", open.span);
+        }
+        (parts, span)
+    }
+
+    /// Read `[key="value" ...]`, accepting only the keys in `allowed`.
+    fn attributes(&mut self, span: Span, allowed: &[&str]) -> BTreeMap<String, String> {
+        let mut found = BTreeMap::new();
+        let raw = self.text(span);
+        if raw.is_empty() {
+            return found;
+        }
+        let Some(mut rest) = raw.strip_prefix('[').and_then(|r| r.strip_suffix(']')) else {
+            self.error(Code::DM003, "Attributes must be inside [ ]", span);
+            return found;
+        };
+        while !rest.trim().is_empty() {
+            let pair = rest.trim_start().split_once("=\"").and_then(|(key, tail)| {
+                let (value, tail) = tail.split_once('"')?;
+                Some((key, value, tail))
+            });
+            let Some((key, value, tail)) = pair else {
+                self.error(Code::DM003, "Expected key=\"value\"", span);
+                break;
+            };
+            if !allowed.contains(&key) {
+                self.error(Code::DM003, format!("Unknown attribute `{key}`"), span);
+            } else if found.insert(key.to_string(), value.to_string()).is_some() {
+                self.error(Code::DM003, format!("Repeated attribute `{key}`"), span);
+            }
+            rest = tail;
+        }
+        found
+    }
+
+    /// Build a table; the first row is the header.
+    fn table(&mut self, lines: &[Span], span: Span) -> Block {
+        let mut headers: Option<Vec<Vec<Inline>>> = None;
+        let mut rows = Vec::new();
+        for &line in lines {
+            let text = self.text(line).trim();
+            if text.is_empty() {
+                continue;
+            }
+            let Some(cells) = split_row(text) else {
+                self.error(Code::DM030, "A row must start and end with |", line);
+                continue;
+            };
+            let cells: Vec<Vec<Inline>> = cells.iter().map(|c| plain(c)).collect();
+            match &headers {
+                None => headers = Some(cells),
+                Some(head) => {
+                    if cells.len() != head.len() {
+                        let message =
+                            format!("Expected {} cells, found {}", head.len(), cells.len());
+                        self.error(Code::DM030, message, line);
+                    }
+                    rows.push(cells);
+                }
+            }
+        }
+        Block::Table {
+            headers: headers.unwrap_or_default(),
+            rows,
+            span,
+        }
+    }
+
+    /// The `@meta { ... }` header. `pos` is on the opening line.
+    fn meta(&mut self) -> MetaBlock {
+        let open = self.lines[self.pos];
+        self.pos += 1;
+        let mut entries = BTreeMap::new();
+        let mut span = open.span;
+
+        while let Some(line) = self.peek() {
+            // A heading or fence means the closing "}" was forgotten.
+            if matches!(
+                line.kind,
+                LineKind::Heading { .. } | LineKind::FenceOpen { .. }
+            ) {
+                break;
+            }
+            self.pos += 1;
+            span = span.merge(line.span);
+            let text = self.text(line.span).trim();
+            if text == "}" {
+                return MetaBlock { entries, span };
+            }
+            if text.is_empty() {
+                continue;
+            }
+            let entry = text.split_once(':').and_then(|(key, value)| {
+                let key = key.trim();
+                if key.is_empty() {
+                    return None;
+                }
+                Some((key, meta_value(value.trim())?))
+            });
+            match entry {
+                Some((key, value)) => {
+                    if entries.insert(key.to_string(), value).is_some() {
+                        self.error(Code::DM004, format!("Repeated key `{key}`"), line.span);
+                    }
+                }
+                None => self.error(Code::DM004, "Invalid @meta line", line.span),
+            }
+        }
+        self.error(Code::DM010, "Unclosed @meta", open.span);
+        MetaBlock { entries, span }
+    }
+}
+
+/// Wrap text as inlines. The inline parser will replace this.
+fn plain(text: &str) -> Vec<Inline> {
+    if text.is_empty() {
+        Vec::new()
+    } else {
+        vec![Inline::Text(text.to_string())]
+    }
+}
+
+/// Split `| a | b |` into cells. `\|` is a literal pipe.
+fn split_row(row: &str) -> Option<Vec<String>> {
+    let mut chars = row.strip_prefix('|')?.chars().peekable();
+    let mut cells = Vec::new();
+    let mut cell = String::new();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => cell.extend(chars.next()),
+            // Keep other escapes intact for the inline parser.
+            '\\' => {
+                cell.push(c);
+                cell.extend(chars.next());
+            }
+            '|' => cells.push(std::mem::take(&mut cell).trim().to_string()),
+            _ => cell.push(c),
+        }
+    }
+    // Text left over means the closing pipe is missing.
+    (cell.is_empty() && !cells.is_empty()).then_some(cells)
+}
+
+/// Read a string, number, boolean or list of strings.
+fn meta_value(value: &str) -> Option<MetaValue> {
+    match value {
+        "true" => return Some(MetaValue::Bool(true)),
+        "false" => return Some(MetaValue::Bool(false)),
+        _ => {}
+    }
+    if value.starts_with('"') {
+        let (text, rest) = quoted(value)?;
+        return rest.is_empty().then(|| MetaValue::String(text.to_string()));
+    }
+    if let Some(inner) = value.strip_prefix('[') {
+        let mut rest = inner.strip_suffix(']')?.trim();
+        let mut list = Vec::new();
+        while !rest.is_empty() {
+            let (text, tail) = quoted(rest)?;
+            list.push(text.to_string());
+            let tail = tail.trim_start();
+            rest = match tail.strip_prefix(',') {
+                Some(next) => next.trim_start(),
+                None if tail.is_empty() => tail,
+                None => return None,
+            };
+        }
+        return Some(MetaValue::List(list));
+    }
+    // JSON has no infinity or NaN, so reject them.
+    let number: f64 = value.parse().ok()?;
+    number.is_finite().then_some(MetaValue::Number(number))
+}
+
+/// Split `"abc" rest` into `abc` and ` rest`.
+fn quoted(input: &str) -> Option<(&str, &str)> {
+    input.strip_prefix('"')?.split_once('"')
+}
