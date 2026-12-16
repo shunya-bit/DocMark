@@ -1,9 +1,26 @@
-(* DocMark grammar: the contract for the lexer and parser. *)
+(* DocMark grammar: the contract for the lexer and parser.
+   If the parser and this file disagree, that is a bug in one of them. *)
+
 document    = { blank } , [ meta ] , { block | blank } ;
+
+(* ---- Lines ----------------------------------------------------------
+   * Lines end with LF or CRLF. A leading UTF-8 byte-order mark is ignored
+     and does not count towards columns.
+   * Only SPACES indent. A tab is ordinary text, never indentation.
+   * Only list items may be indented. Trailing whitespace is ignored. *)
+
+(* ---- Metadata ------------------------------------------------------- *)
 meta        = "@meta {" , newline , { key , ":" , value , newline } , "}" , newline ;
 value       = string | number | "true" | "false" | "[" , [ string , { "," , string } ] , "]" ;
+(* Keys must be unique. Numbers must be finite (no inf or NaN).
+   A heading or fence before the closing "}" ends the block as unclosed (DM010). *)
 
-(* Only list items may be indented. Trailing whitespace is ignored. *)
+(* ---- Quoted strings (metadata values and attribute values) ----------
+   Inside quotes, \" is a quote and \\ is a backslash.
+   Any other backslash is kept exactly as written. *)
+string      = '"' , { char - '"' - "\" | "\" , any } , '"' ;
+
+(* ---- Blocks --------------------------------------------------------- *)
 block       = heading | fenced | list | paragraph ;
 heading     = 1..6 * "#" , " " , text , [ " {#" , id , "}" ] , newline ;
 id          = ( letter | digit | "-" | "_" ) , { letter | digit | "-" | "_" } ;
@@ -12,19 +29,37 @@ id          = ( letter | digit | "-" | "_" ) , { letter | digit | "-" | "_" } ;
 fenced      = fence , type , [ " " , attributes ] , newline , body , fence , newline ;
 fence       = ":::" , { ":" } ;
 type        = "code" | "math" | "callout" | "table" | "columns" ;
-attributes  = "[" , key , '="' , chars , '"' , { " " , key , '="' , chars , '"' } , "]" ;
+
+(* Attributes: pairs separated by spaces. Keys are letters, digits, "-" or "_".
+   Unknown keys, repeated keys and a missing space between pairs are errors (DM003). *)
+attributes  = "[" , [ pair , { " " , { " " } , pair } ] , "]" ;
+pair        = key , "=" , string ;
+(* code: lang, file    callout: type, title    math, table, columns: none *)
 
 (* Body rules by type:
-   code, math : raw text
-   callout    : blocks
-   table      : lines of "| cell | cell |"; first line is the header; "\|" is a literal pipe
-   columns    : blocks, with a line containing only "+++" between columns *)
+   code, math : raw text, never interpreted. The block ends at the first
+                closer with the same number of colons.
+   callout    : blocks. Its type must be info, tip, warning or danger (DM031).
+   table      : lines of "| cell | cell |". The first line is the header.
+                "\|" is a literal pipe. Every row needs the header's cell count (DM030).
+   columns    : blocks, with a line containing only "+++" between columns.
+                Outside a columns block, "+++" is ordinary text.
 
-list        = item , { item } ;                 (* nest by indenting 2 spaces *)
+   Recovery: if a code, math or table block is missing its closer and a
+   closer of an ENCLOSING block appears first, the inner block ends there (DM010)
+   and the enclosing block still closes normally. *)
+
+(* ---- Lists ---------------------------------------------------------- *)
+list        = item , { item } ;
 item        = ( "-" | "*" | digit , { digit } , "." ) , " " , text , newline ;
+(* An item is one line. A line indented 2 or more spaces deeper than the
+   previous item starts a nested list. Switching between bullets and numbers
+   at one level starts a new list. A blank line ends the list.
+   Nesting beyond 32 levels is reported (DM012) and the item becomes a sibling. *)
+
 paragraph   = text , newline , { text , newline } ;
 
-(* Inline formatting, used in headings, paragraphs, items and table cells. *)
+(* ---- Inline formatting (headings, paragraphs, items, table cells) ---- *)
 text        = { inline } ;
 inline      = bold | italic | code_span | link | escape | plain ;
 bold        = "**" , text , "**" ;
@@ -32,4 +67,8 @@ italic      = "*" , text , "*" ;
 code_span   = "`" , chars , "`" ;               (* no formatting inside *)
 link        = "[" , text , "](" , url , ")" ;
 escape      = "\" , punctuation ;
-(* A marker with no matching closer is plain text, not an error. *)
+(* A marker with no matching closer is plain text, not an error.
+   A link target has no whitespace, is 1 to 2048 bytes long, may hold balanced
+   "(" ")" pairs, and may use "\(" "\)" escapes. Links cannot contain links.
+   The parser keeps the URL exactly as written. Renderers must refuse unsafe
+   schemes such as "javascript:" (see the HTML milestone). *)

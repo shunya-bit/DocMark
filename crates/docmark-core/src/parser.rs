@@ -143,8 +143,12 @@ impl<'a> Parser<'a> {
             else {
                 break;
             };
-            let deeper = line.indent >= indent + 2 && depth < MAX_DEPTH;
-            if deeper {
+            let wants_deeper = line.indent >= indent + 2;
+            if wants_deeper && depth >= MAX_DEPTH {
+                // The item cannot nest further, so it becomes a sibling.
+                self.error(Code::DM012, "Lists are nested too deeply", line.span);
+            }
+            if wants_deeper && depth < MAX_DEPTH {
                 let nested = self.list(line.indent, kind, depth + 1);
                 if let Block::List { span: inner, .. } = &nested {
                     span = span.merge(*inner);
@@ -246,11 +250,19 @@ impl<'a> Parser<'a> {
         let mut body = Vec::new();
         let mut span = open.span;
         while let Some(line) = self.peek() {
+            if let LineKind::FenceClose { colons: found } = line.kind {
+                if found == colons {
+                    self.pos += 1;
+                    return (body, span.merge(line.span));
+                }
+                // This closes an enclosing block, so our own closer is
+                // missing. Leave the line for the parent to consume.
+                if self.fences.contains(&found) {
+                    break;
+                }
+            }
             self.pos += 1;
             span = span.merge(line.span);
-            if line.kind == (LineKind::FenceClose { colons }) {
-                return (body, span);
-            }
             body.push(line.span);
         }
         self.error(Code::DM010, "Unclosed block", open.span);
@@ -300,6 +312,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Read `[key="value" ...]`, accepting only the keys in `allowed`.
+    /// Values may contain `\"` and `\\`. Pairs must be separated by spaces.
     fn attributes(&mut self, span: Span, allowed: &[&str]) -> BTreeMap<String, String> {
         let mut found = BTreeMap::new();
         let raw = self.text(span);
@@ -310,19 +323,32 @@ impl<'a> Parser<'a> {
             self.error(Code::DM003, "Attributes must be inside [ ]", span);
             return found;
         };
-        while !rest.trim().is_empty() {
-            let pair = rest.trim_start().split_once("=\"").and_then(|(key, tail)| {
-                let (value, tail) = tail.split_once('"')?;
-                Some((key, value, tail))
-            });
-            let Some((key, value, tail)) = pair else {
+        loop {
+            rest = rest.trim_start();
+            if rest.is_empty() {
+                break;
+            }
+            // A key is letters, digits, "-" or "_", followed by `="`.
+            let key_len = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+                .unwrap_or(rest.len());
+            let key = &rest[..key_len];
+            let value = rest[key_len..]
+                .strip_prefix('=')
+                .filter(|_| !key.is_empty())
+                .and_then(read_quoted);
+            let Some((value, tail)) = value else {
                 self.error(Code::DM003, "Expected key=\"value\"", span);
                 break;
             };
             if !allowed.contains(&key) {
                 self.error(Code::DM003, format!("Unknown attribute `{key}`"), span);
-            } else if found.insert(key.to_string(), value.to_string()).is_some() {
+            } else if found.insert(key.to_string(), value).is_some() {
                 self.error(Code::DM003, format!("Repeated attribute `{key}`"), span);
+            }
+            if !tail.is_empty() && !tail.starts_with(char::is_whitespace) {
+                self.error(Code::DM003, "Separate attributes with a space", span);
+                break;
             }
             rest = tail;
         }
@@ -436,15 +462,15 @@ fn meta_value(value: &str) -> Option<MetaValue> {
         _ => {}
     }
     if value.starts_with('"') {
-        let (text, rest) = quoted(value)?;
-        return rest.is_empty().then(|| MetaValue::String(text.to_string()));
+        let (text, rest) = read_quoted(value)?;
+        return rest.is_empty().then_some(MetaValue::String(text));
     }
     if let Some(inner) = value.strip_prefix('[') {
         let mut rest = inner.strip_suffix(']')?.trim();
         let mut list = Vec::new();
         while !rest.is_empty() {
-            let (text, tail) = quoted(rest)?;
-            list.push(text.to_string());
+            let (text, tail) = read_quoted(rest)?;
+            list.push(text);
             let tail = tail.trim_start();
             rest = match tail.strip_prefix(',') {
                 Some(next) => next.trim_start(),
@@ -459,7 +485,25 @@ fn meta_value(value: &str) -> Option<MetaValue> {
     number.is_finite().then_some(MetaValue::Number(number))
 }
 
-/// Split `"abc" rest` into `abc` and ` rest`.
-fn quoted(input: &str) -> Option<(&str, &str)> {
-    input.strip_prefix('"')?.split_once('"')
+/// Read a quoted string such as `"abc" rest`: returns `abc` and ` rest`.
+/// Inside the quotes, `\"` is a quote and `\\` is a backslash. Any other
+/// backslash is kept as written.
+fn read_quoted(input: &str) -> Option<(String, &str)> {
+    let body = input.strip_prefix('"')?;
+    let mut chars = body.char_indices();
+    let mut value = String::new();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '"' => return Some((value, &body[i + 1..])),
+            '\\' => match chars.next()? {
+                (_, escaped @ ('"' | '\\')) => value.push(escaped),
+                (_, other) => {
+                    value.push('\\');
+                    value.push(other);
+                }
+            },
+            _ => value.push(c),
+        }
+    }
+    None
 }

@@ -1,0 +1,3 @@
+:::callout [type="note"]
+Hi
+:::

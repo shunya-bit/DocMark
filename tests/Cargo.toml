@@ -4,7 +4,7 @@ name = "docmark-tests"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish = false # test code is never released
+publish = false          # test code is never released
 
 [dependencies]
 
@@ -43,3 +43,19 @@ path = "suite/parser_tests.rs"
 [[test]]
 name = "inline"
 path = "suite/inline_tests.rs"
+
+[[test]]
+name = "validator"
+path = "suite/validator_tests.rs"
+
+[[test]]
+name = "fixtures"
+path = "suite/fixture_tests.rs"
+
+[[test]]
+name = "regression"
+path = "suite/regression_tests.rs"
+
+[[test]]
+name = "robustness"
+path = "suite/robustness_tests.rs"

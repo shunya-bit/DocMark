@@ -8,7 +8,7 @@
 | DM004 | Badly written line inside `@meta`             |
 | DM010 | Unclosed `:::` block (points at the opener)   |
 | DM011 | Closing fence with no matching opener         |
-| DM012 | Blocks are nested too deeply                  |
+| DM012 | Blocks or lists are nested too deeply         |
 | DM020 | Duplicate heading `{#id}`                     |
 | DM030 | Table row has the wrong number of cells       |
 | DM031 | Missing or unknown callout type               |

@@ -163,7 +163,6 @@ fn close_link(stack: &mut Vec<Frame>, rest: &str) -> usize {
         i -= 1;
     }
     if let Some(frame) = stack.pop() {
-        let url = url.to_string();
         push(
             stack,
             Inline::Link {
@@ -176,19 +175,35 @@ fn close_link(stack: &mut Vec<Frame>, rest: &str) -> usize {
 }
 
 /// Read `(url)`. Returns the URL and the bytes used, brackets included.
-/// The URL may hold balanced brackets but no whitespace.
-fn link_target(input: &str) -> Option<(&str, usize)> {
+/// The URL may hold balanced brackets and backslash escapes such as `\)`,
+/// but no whitespace. It must not be empty.
+fn link_target(input: &str) -> Option<(String, usize)> {
     let body = input.strip_prefix('(')?;
+    let mut url = String::new();
     let mut depth = 0usize;
-    for (i, c) in body.char_indices() {
+    let mut chars = body.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
         if i > MAX_URL || c.is_whitespace() {
             return None;
         }
         match c {
-            '(' => depth += 1,
-            ')' if depth > 0 => depth -= 1,
-            ')' => return (i > 0).then(|| (&body[..i], i + 2)),
-            _ => {}
+            '\\' => match chars.peek() {
+                Some(&(_, next)) if next.is_ascii_punctuation() => {
+                    url.push(next);
+                    chars.next();
+                }
+                _ => url.push(c),
+            },
+            '(' => {
+                depth += 1;
+                url.push(c);
+            }
+            ')' if depth > 0 => {
+                depth -= 1;
+                url.push(c);
+            }
+            ')' => return (!url.is_empty()).then_some((url, i + 2)),
+            _ => url.push(c),
         }
     }
     None

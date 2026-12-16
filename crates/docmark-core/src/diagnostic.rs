@@ -27,7 +27,7 @@ pub enum Code {
     DM010,
     /// A closing fence with no matching opener.
     DM011,
-    /// Blocks are nested too deeply.
+    /// Blocks or lists are nested too deeply.
     DM012,
     /// Two headings share one `{#id}`.
     DM020,

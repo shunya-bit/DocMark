@@ -35,26 +35,31 @@ pub struct LineCol {
 }
 
 /// Byte offset of every line start, built once per file.
-/// Borrows the source text (`'a`), so the file is never copied.
 pub struct LineIndex<'a> {
     source: &'a str,
     line_starts: Vec<u32>,
+    /// Where line 1 really begins: after the byte-order mark, if any.
+    first: usize,
 }
 
 impl<'a> LineIndex<'a> {
     pub fn new(source: &'a str) -> Self {
-        // Line 1 starts at 0; every other line starts just after a '\n'.
-        let mut line_starts = vec![0];
+        // An invisible byte-order mark (3 bytes) is not part of line 1.
+        // The lexer skips it too, so positions agree with what editors show.
+        let first = if source.starts_with('\u{feff}') { 3 } else { 0 };
+        // Line 1 starts at `first`; every other line starts just after a '\n'.
+        let mut line_starts = vec![first as u32];
         line_starts.extend(source.match_indices('\n').map(|(i, _)| i as u32 + 1));
         Self {
             source,
             line_starts,
+            first,
         }
     }
 
     /// Convert a byte offset to line/column. Out-of-range offsets are clamped.
     pub fn line_col(&self, offset: u32) -> LineCol {
-        let mut offset = (offset as usize).min(self.source.len());
+        let mut offset = (offset as usize).clamp(self.first, self.source.len());
         // Never slice through the middle of a multi-byte character.
         while !self.source.is_char_boundary(offset) {
             offset -= 1;
