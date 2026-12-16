@@ -1,11 +1,20 @@
-# The `docmark` binary. Subcommands arrive in Milestone 4.
+# The `docmark` command-line program.
+# The logic lives in the library (src/lib.rs) so tests can call it directly;
+# src/main.rs is only a thin wrapper.
 [package]
 name = "docmark-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+name = "docmark_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "docmark"
 path = "src/main.rs"
 
+[dependencies]
+docmark-core = { path = "../docmark-core" }
+serde_json = "1"   # for `docmark ast`

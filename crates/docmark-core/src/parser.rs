@@ -236,7 +236,10 @@ impl<'a> Parser<'a> {
                 out.push(Block::Columns { columns, span });
             }
             other => {
-                let message = format!("Unknown block type `{other}`");
+                let mut message = format!("Unknown block type `{other}`");
+                if let Some(guess) = closest_block_type(other) {
+                    message.push_str(&format!("; did you mean `{guess}`?"));
+                }
                 self.error(Code::DM002, message, open.span);
                 // Keep the content: parse it as if the fences were not there.
                 let (parts, _) = self.container_body(open, colons, false);
@@ -368,6 +371,12 @@ impl<'a> Parser<'a> {
                 self.error(Code::DM030, "A row must start and end with |", line);
                 continue;
             };
+            // A Markdown-style row such as |---|:---:| (it may set alignment in
+            // other tools) is accepted right after the header and skipped.
+            let after_header = headers.as_ref().is_some_and(|h| h.len() == cells.len());
+            if after_header && rows.is_empty() && cells.iter().all(|c| is_separator_cell(c)) {
+                continue;
+            }
             let cells: Vec<Vec<Inline>> = cells.iter().map(|c| parse_inlines(c)).collect();
             match &headers {
                 None => headers = Some(cells),
@@ -506,4 +515,48 @@ fn read_quoted(input: &str) -> Option<(String, &str)> {
         }
     }
     None
+}
+
+/// The block types DocMark knows.
+const BLOCK_TYPES: [&str; 5] = ["code", "math", "callout", "table", "columns"];
+
+/// The known block type closest to `name`, if it is close enough to be a
+/// likely typo (`Code`, `colums`, `calout`, ...).
+fn closest_block_type(name: &str) -> Option<&'static str> {
+    let name = name.to_ascii_lowercase();
+    BLOCK_TYPES
+        .into_iter()
+        .map(|known| (edit_distance(&name, known), known))
+        .filter(|&(distance, _)| distance <= 2)
+        .min_by_key(|&(distance, _)| distance)
+        .map(|(_, known)| known)
+}
+
+/// Number of single-character edits needed to turn `a` into `b`.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    // `row[j]` is the distance between the part of `a` read so far and `b[..j]`.
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let above = row[j + 1];
+            row[j + 1] = if ca == *cb {
+                diagonal
+            } else {
+                1 + diagonal.min(above).min(row[j])
+            };
+            diagonal = above;
+        }
+    }
+    row[b.len()]
+}
+
+/// Is this table cell like `---`, `:---` or `:---:`?
+fn is_separator_cell(cell: &str) -> bool {
+    let cell = cell.trim();
+    let cell = cell.strip_prefix(':').unwrap_or(cell);
+    let cell = cell.strip_suffix(':').unwrap_or(cell);
+    !cell.is_empty() && cell.chars().all(|c| c == '-')
 }

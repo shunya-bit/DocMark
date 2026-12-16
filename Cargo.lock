@@ -5,6 +5,10 @@ version = 4
 [[package]]
 name = "docmark-cli"
 version = "0.1.0"
+dependencies = [
+ "docmark-core",
+ "serde_json",
+]
 
 [[package]]
 name = "docmark-core"
@@ -17,6 +21,7 @@ dependencies = [
 name = "docmark-tests"
 version = "0.1.0"
 dependencies = [
+ "docmark-cli",
  "docmark-core",
  "serde_json",
 ]

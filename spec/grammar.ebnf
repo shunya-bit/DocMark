@@ -42,6 +42,8 @@ pair        = key , "=" , string ;
    callout    : blocks. Its type must be info, tip, warning or danger (DM031).
    table      : lines of "| cell | cell |". The first line is the header.
                 "\|" is a literal pipe. Every row needs the header's cell count (DM030).
+                A Markdown-style separator row such as |---|:---:| directly after the
+                header is accepted and skipped (alignment is not used yet).
    columns    : blocks, with a line containing only "+++" between columns.
                 Outside a columns block, "+++" is ordinary text.
 

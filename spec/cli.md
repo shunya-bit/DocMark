@@ -1,0 +1,57 @@
+# The `docmark` command
+
+```
+docmark check <path>...    Find problems in files or folders (use - for standard input)
+docmark html <file>        Render a file as HTML
+docmark ast <file>         Print the document tree as JSON
+docmark explain [CODE]     Explain an error code
+docmark help               Show usage
+```
+
+`-` as a file name means standard input. Run `docmark <command> --help` or `docmark help` for the option list.
+
+## Commands
+
+### `check`
+Reads every file and prints one line per problem, then a summary:
+
+```
+notes.dm:12:1: error[DM010]: Unclosed block
+checked 1 file(s): 1 error(s), 0 warning(s)
+```
+
+Folders are searched for `.dm` files. Hidden folders, `target` and `node_modules` are skipped, and symbolic
+links are not followed. A file named directly is checked whatever its extension.
+`--deny-warnings` makes warnings (such as `DM040`) fail the run too.
+
+### `html`
+Writes a complete page to standard output, or to a file with `-o FILE`. `--fragment` writes only the body
+content. Problems are printed to standard error, so they never end up inside the HTML. The page is still
+produced when the document has errors, but the exit code reports them. See [html.md](html.md).
+
+### `ast`
+Prints the document tree as JSON (indented; `--compact` for one line). This is the same tree the library
+returns: every node has a `"type"` and byte-offset `"span"`s. Problems go to standard error.
+The JSON layout is not yet frozen, so it may still change before version 1.0.
+
+### `explain`
+`docmark explain DM010` prints what a code means and how to fix it. Without a code it lists them all.
+The codes are listed in [errors.md](errors.md).
+
+## Exit codes
+
+| Code | Meaning |
+|------|---------|
+| 0 | Success |
+| 1 | Problems found in the documents (errors; warnings too with `--deny-warnings`) |
+| 2 | Wrong command line, or a file could not be read (missing, not UTF-8, over 4 GiB) |
+
+## Examples
+
+```bash
+docmark check docs/                      # lint a whole folder
+docmark check --deny-warnings docs/      # strict, e.g. in CI
+docmark html notes.dm -o notes.html      # make a page
+cat notes.dm | docmark html - --fragment # filter from standard input
+docmark ast notes.dm --compact | jq .    # inspect the tree
+```

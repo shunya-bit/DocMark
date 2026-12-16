@@ -1,15 +1,266 @@
-//! Smoke test: the `docmark` program builds, runs and prints its version.
+//! Command-line tests. Most run the CLI in-process (fast, output captured);
+//! a few start the real `docmark` program to check exit codes end to end.
 
-use std::process::Command;
+use docmark_cli::{EXIT_FAILURE, EXIT_OK, EXIT_PROBLEMS};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// Run a command in-process. Returns (exit code, stdout, stderr).
+fn run(args: &[&str], stdin: &[u8]) -> (u8, String, String) {
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let (mut input, mut out, mut err) = (stdin, Vec::new(), Vec::new());
+    let code = docmark_cli::run(&args, &mut input, &mut out, &mut err);
+    (
+        code,
+        String::from_utf8(out).expect("stdout is text"),
+        String::from_utf8(err).expect("stderr is text"),
+    )
+}
+
+/// A scratch folder that is deleted when it goes out of scope.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("docmark-test-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+        TempDir(dir)
+    }
+
+    fn write(&self, relative: &str, text: &str) -> String {
+        let path = self.0.join(relative);
+        fs::create_dir_all(path.parent().expect("has parent")).expect("create folders");
+        fs::write(&path, text).expect("write file");
+        path.to_string_lossy().into_owned()
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+const UNCLOSED: &[u8] = b":::code\nx\n";
+const WARNING_ONLY: &[u8] = b"[a](javascript:x)\n";
+
+// ---------------------------------------------------------------------
+// General
+// ---------------------------------------------------------------------
 
 #[test]
-fn prints_version() {
-    // `CARGO` is the path of the cargo that is running this test.
-    let out = Command::new(env!("CARGO"))
-        .args(["run", "--quiet", "-p", "docmark-cli"])
-        .output()
+fn version_and_help() {
+    let (code, out, _) = run(&["--version"], b"");
+    assert_eq!(code, EXIT_OK);
+    assert!(out.starts_with("docmark "), "{out}");
+
+    for flag in ["help", "--help", "-h"] {
+        let (code, out, _) = run(&[flag], b"");
+        assert_eq!(code, EXIT_OK);
+        assert!(out.contains("COMMANDS:") && out.contains("EXIT CODES:"));
+    }
+    // Help for a single command works too.
+    assert_eq!(run(&["html", "--help"], b"").0, EXIT_OK);
+}
+
+#[test]
+fn wrong_command_lines_exit_with_2_and_a_hint() {
+    for args in [
+        &[][..],
+        &["frobnicate"],
+        &["check"],
+        &["check", "--nope", "-"],
+        &["html"],
+        &["html", "-", "-"],
+        &["html", "-o"],
+        &["ast", "--fragment", "-"],
+        &["explain", "DM010", "DM011"],
+    ] {
+        let (code, out, err) = run(args, b"");
+        assert_eq!(code, EXIT_FAILURE, "{args:?}");
+        assert!(out.is_empty(), "{args:?}: stdout should be empty");
+        assert!(err.contains("docmark"), "{args:?}: {err}");
+    }
+}
+
+#[test]
+fn input_that_cannot_be_used_exits_with_2() {
+    let (code, _, err) = run(&["check", "-"], &[0xff, 0xfe, b'x']);
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("not valid UTF-8"), "{err}");
+
+    let (code, _, err) = run(&["check", "no/such/file.dm"], b"");
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("no/such/file.dm"), "{err}");
+}
+
+// ---------------------------------------------------------------------
+// check
+// ---------------------------------------------------------------------
+
+#[test]
+fn check_clean_input() {
+    let (code, out, _) = run(&["check", "-"], b"# Hello\n");
+    assert_eq!(code, EXIT_OK);
+    assert_eq!(out, "checked 1 file(s): 0 error(s), 0 warning(s)\n");
+}
+
+#[test]
+fn check_reports_errors_with_position() {
+    let (code, out, _) = run(&["check", "-"], UNCLOSED);
+    assert_eq!(code, EXIT_PROBLEMS);
+    assert!(
+        out.contains("<stdin>:1:1: error[DM010]: Unclosed block"),
+        "{out}"
+    );
+    assert!(out.ends_with("checked 1 file(s): 1 error(s), 0 warning(s)\n"));
+}
+
+#[test]
+fn warnings_fail_only_with_deny_warnings() {
+    let (code, out, _) = run(&["check", "-"], WARNING_ONLY);
+    assert_eq!(code, EXIT_OK);
+    assert!(out.contains("warning[DM040]"), "{out}");
+    assert_eq!(
+        run(&["check", "--deny-warnings", "-"], WARNING_ONLY).0,
+        EXIT_PROBLEMS
+    );
+}
+
+#[test]
+fn check_walks_folders_and_skips_hidden_ones() {
+    let dir = TempDir::new("walk");
+    dir.write("good.dm", "# Fine\n");
+    let bad = dir.write("sub/deeper/bad.dm", ":::code\nx\n");
+    dir.write("notes.txt", ":::code\n"); // not a .dm file
+    dir.write(".hidden/skipped.dm", ":::code\n"); // hidden folder
+    dir.write("target/skipped.dm", ":::code\n"); // build folder
+
+    let (code, out, _) = run(&["check", dir.path().to_str().expect("utf-8 path")], b"");
+    assert_eq!(code, EXIT_PROBLEMS);
+    assert!(out.contains("checked 2 file(s): 1 error(s)"), "{out}");
+    assert!(out.contains(&format!("{bad}:1:1: error[DM010]")), "{out}");
+
+    // An empty folder is a mistake worth telling about.
+    let empty = TempDir::new("empty");
+    let (code, _, err) = run(&["check", empty.path().to_str().expect("utf-8 path")], b"");
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("no .dm files found"), "{err}");
+}
+
+// ---------------------------------------------------------------------
+// html
+// ---------------------------------------------------------------------
+
+#[test]
+fn html_renders_a_page_or_a_fragment() {
+    let (code, out, err) = run(&["html", "-"], b"# Hi\n");
+    assert_eq!(code, EXIT_OK);
+    assert!(out.starts_with("<!DOCTYPE html>"), "{out}");
+    assert!(err.is_empty());
+
+    let (_, out, _) = run(&["html", "--fragment", "-"], b"# Hi\n");
+    assert_eq!(out, "<h1>Hi</h1>\n");
+}
+
+#[test]
+fn html_writes_to_a_file_with_output() {
+    let dir = TempDir::new("html-out");
+    let target = dir.path().join("page.html");
+    let target = target.to_str().expect("utf-8 path");
+    let (code, out, _) = run(&["html", "-o", target, "--fragment", "-"], b"# Hi\n");
+    assert_eq!(code, EXIT_OK);
+    assert!(out.is_empty(), "nothing goes to stdout");
+    assert_eq!(
+        fs::read_to_string(target).expect("file written"),
+        "<h1>Hi</h1>\n"
+    );
+}
+
+#[test]
+fn html_keeps_problems_out_of_the_html_but_still_fails() {
+    let (code, out, err) = run(&["html", "--fragment", "-"], b"# A {#x}\n# B {#x}\n");
+    assert_eq!(code, EXIT_PROBLEMS);
+    assert!(
+        out.starts_with("<h1 id=\"x\">A</h1>"),
+        "document is still produced: {out}"
+    );
+    assert!(!out.contains("DM020"));
+    assert!(err.contains("<stdin>:2:1: error[DM020]"), "{err}");
+}
+
+// ---------------------------------------------------------------------
+// ast
+// ---------------------------------------------------------------------
+
+#[test]
+fn ast_prints_json() {
+    let (code, out, _) = run(&["ast", "--compact", "-"], b"# Hi\n");
+    assert_eq!(code, EXIT_OK);
+    assert_eq!(out.lines().count(), 1, "compact output is one line");
+    let json: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+    assert_eq!(json["blocks"][0]["type"], "heading");
+    assert_eq!(json["blocks"][0]["inlines"][0]["value"], "Hi");
+
+    let (_, pretty, _) = run(&["ast", "-"], b"# Hi\n");
+    assert!(pretty.lines().count() > 5, "pretty output has many lines");
+    let again: serde_json::Value = serde_json::from_str(&pretty).expect("valid JSON");
+    assert_eq!(again, json, "same data either way");
+}
+
+// ---------------------------------------------------------------------
+// explain
+// ---------------------------------------------------------------------
+
+#[test]
+fn explain_shows_one_code_or_lists_all() {
+    let (code, out, _) = run(&["explain", "dm010"], b"");
+    assert_eq!(code, EXIT_OK);
+    assert!(out.starts_with("DM010: Unclosed block\n\n"), "{out}");
+    assert!(out.contains("Fix:"));
+
+    let (code, out, _) = run(&["explain"], b"");
+    assert_eq!(code, EXIT_OK);
+    assert!(out.contains("DM001") && out.contains("DM040"));
+
+    let (code, _, err) = run(&["explain", "DM999"], b"");
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("unknown error code"), "{err}");
+}
+
+// ---------------------------------------------------------------------
+// The real program
+// ---------------------------------------------------------------------
+
+/// Start the real `docmark` program through cargo.
+fn program(args: &[&str], stdin: &[u8]) -> std::process::Output {
+    let mut child = Command::new(env!("CARGO"))
+        .args(["run", "--quiet", "-p", "docmark-cli", "--"])
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .expect("could not start cargo");
+    // Ignore a write error: the program may exit before reading everything.
+    let _ = child.stdin.take().expect("stdin is piped").write_all(stdin);
+    child.wait_with_output().expect("program finished")
+}
+
+#[test]
+fn real_program_prints_version_and_sets_exit_codes() {
+    let out = program(&["--version"], b"");
     assert!(out.status.success());
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.starts_with("docmark "), "got: {stdout}");
+    assert!(String::from_utf8_lossy(&out.stdout).starts_with("docmark "));
+
+    assert_eq!(program(&["check", "-"], b"# fine\n").status.code(), Some(0));
+    assert_eq!(program(&["check", "-"], UNCLOSED).status.code(), Some(1));
+    assert_eq!(program(&["nonsense"], b"").status.code(), Some(2));
 }
