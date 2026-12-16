@@ -30,8 +30,13 @@ impl TempDir {
         TempDir(dir)
     }
 
+    /// Write a file below this folder. `relative` always uses `/`.
     fn write(&self, relative: &str, text: &str) -> String {
-        let path = self.0.join(relative);
+        // Join one part at a time, so Windows gets `\` all the way through,
+        // exactly as the program prints the path.
+        let path = relative
+            .split('/')
+            .fold(self.0.clone(), |path, part| path.join(part));
         fs::create_dir_all(path.parent().expect("has parent")).expect("create folders");
         fs::write(&path, text).expect("write file");
         path.to_string_lossy().into_owned()

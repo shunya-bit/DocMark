@@ -9,10 +9,10 @@ publish = false          # test code is never released
 # The shared helpers in lib.rs use the core; the CLI tests call the CLI library.
 [dependencies]
 docmark-core = { path = "../crates/docmark-core" }
-docmark-cli = { path = "../crates/docmark-cli" }
 
 [dev-dependencies]
 serde_json = "1"
+docmark-cli = { path = "../crates/docmark-cli" }
 
 # One entry per test file, since they live in suite/ instead of tests/.
 [lib]
