@@ -2,10 +2,13 @@
 //!
 //! The parser already reports mistakes it can see in one place (bad
 //! tables, unknown callout types, ...). This stage reports mistakes that
-//! need the full tree, such as two headings sharing one id.
+//! need the full tree: two headings sharing one id, or a link the HTML
+//! renderer will refuse to emit.
 
-use crate::ast::{Block, Document};
+use crate::ast::{Block, Document, Inline};
 use crate::diagnostic::{Code, Diagnostic};
+use crate::span::Span;
+use crate::url::is_safe_url;
 use std::collections::HashSet;
 
 /// Look for problems in a parsed document.
@@ -22,15 +25,26 @@ fn visit<'a>(blocks: &'a [Block], seen: &mut HashSet<&'a str>, found: &mut Vec<D
     for block in blocks {
         match block {
             Block::Heading {
-                id: Some(id), span, ..
+                id, inlines, span, ..
             } => {
                 // `insert` returns false when the id was already there.
-                if !seen.insert(id.as_str()) {
+                if let Some(id) = id.as_deref().filter(|id| !seen.insert(id)) {
                     let message = format!("Duplicate heading id `{id}`");
                     found.push(Diagnostic::error(Code::DM020, message, *span));
                 }
+                visit_inlines(inlines, *span, found);
             }
-            // Headings can hide inside containers, so look there too.
+            Block::Paragraph { inlines, span } => visit_inlines(inlines, *span, found),
+            Block::Table {
+                headers,
+                rows,
+                span,
+            } => {
+                for cell in headers.iter().chain(rows.iter().flatten()) {
+                    visit_inlines(cell, *span, found);
+                }
+            }
+            // Headings and links can hide inside containers, so look there too.
             Block::Callout { children, .. } => visit(children, seen, found),
             Block::Columns { columns, .. } => {
                 for column in columns {
@@ -42,7 +56,27 @@ fn visit<'a>(blocks: &'a [Block], seen: &mut HashSet<&'a str>, found: &mut Vec<D
                     visit(item, seen, found);
                 }
             }
-            _ => {}
+            Block::Code { .. } | Block::Math { .. } => {}
+        }
+    }
+}
+
+/// Warn about links the renderer will not emit. Inlines carry no span of
+/// their own, so the warning points at the block that holds them.
+fn visit_inlines(inlines: &[Inline], span: Span, found: &mut Vec<Diagnostic>) {
+    for inline in inlines {
+        match inline {
+            Inline::Link { label, url } => {
+                if !is_safe_url(url) {
+                    // Keep the message short even for a huge URL.
+                    let shown: String = url.chars().take(40).collect();
+                    let message = format!("Blocked link target `{shown}`: shown as plain text");
+                    found.push(Diagnostic::warning(Code::DM040, message, span));
+                }
+                visit_inlines(label, span, found);
+            }
+            Inline::Bold(inner) | Inline::Italic(inner) => visit_inlines(inner, span, found),
+            Inline::Text(_) | Inline::Code(_) => {}
         }
     }
 }

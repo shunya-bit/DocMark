@@ -6,10 +6,11 @@ edition.workspace = true
 license.workspace = true
 publish = false          # test code is never released
 
+# The shared helpers in lib.rs use the core.
 [dependencies]
+docmark-core = { path = "../crates/docmark-core" }
 
 [dev-dependencies]
-docmark-core = { path = "../crates/docmark-core" }
 serde_json = "1"
 
 # One entry per test file, since they live in suite/ instead of tests/.
@@ -59,3 +60,7 @@ path = "suite/regression_tests.rs"
 [[test]]
 name = "robustness"
 path = "suite/robustness_tests.rs"
+
+[[test]]
+name = "html"
+path = "suite/html_tests.rs"

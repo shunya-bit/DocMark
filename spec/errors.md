@@ -12,3 +12,4 @@
 | DM020 | Duplicate heading `{#id}`                     |
 | DM030 | Table row has the wrong number of cells       |
 | DM031 | Missing or unknown callout type               |
+| DM040 | Link uses a blocked URL scheme (warning)      |

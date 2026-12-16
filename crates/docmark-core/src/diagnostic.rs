@@ -35,9 +35,18 @@ pub enum Code {
     DM030,
     /// Missing or unknown callout type.
     DM031,
+    /// A link uses a URL scheme that is never rendered (warning).
+    DM040,
 }
 
 /// One problem found in a file: what, how serious, and where.
+impl std::fmt::Display for Code {
+    /// Prints the code as written in `spec/errors.md`, such as `DM010`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(self, f)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Diagnostic {
     pub code: Code,
@@ -73,7 +82,7 @@ impl Diagnostic {
             Severity::Warning => "warning",
         };
         format!(
-            "{}:{}: {}[{:?}]: {}",
+            "{}:{}: {}[{}]: {}",
             pos.line, pos.column, level, self.code, self.message
         )
     }

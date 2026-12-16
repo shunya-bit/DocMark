@@ -4,15 +4,16 @@ A document format (`.dm`) and compiler written in Rust.
 
 ## Status
 
-Milestone 2 of 6 is done: DocMark can **read and validate** `.dm` files.
-It cannot produce output yet.
+Milestone 3 of 6 is done: DocMark can **read, validate and render** `.dm` files
+as safe HTML. The `docmark` command-line program is the next step.
 
 | Done | Not yet |
 |------|---------|
-| Lexer, block parser, inline parser | HTML output (next) |
-| Document tree (AST) with source positions | `docmark` command-line commands |
-| Errors with codes and line numbers | JSON export, WebAssembly, VS Code extension |
-| Validator (duplicate heading ids) | Images and blockquotes |
+| Lexer, block parser, inline parser | `docmark` command-line commands (next) |
+| Document tree (AST) with source positions | JSON export, WebAssembly, VS Code extension |
+| Errors with codes and line numbers | Images and blockquotes |
+| Validator (duplicate ids, blocked links) | |
+| HTML output: escaped, unsafe links blocked | |
 
 ## What a `.dm` file looks like
 
@@ -57,15 +58,31 @@ and every error code is listed in [`spec/errors.md`](spec/errors.md).
     }
 
 `check` always returns a usable document, even when there are problems.
+To get a web page from it:
+
+    use docmark_core::{render_html_with, HtmlOptions};
+    let page = render_html_with(&document, &HtmlOptions { standalone: true });
+
+Use `render_html(&document)` instead for just the body, to embed in your own page.
+How each block becomes HTML, and the security rules, are in [`spec/html.md`](spec/html.md).
+
+## Try it now
+
+Until the real command-line program arrives, an example program renders a file:
+
+    cargo run -p docmark-core --example render -- tests/valid/showcase.dm > page.html
+
+Open `page.html` in a browser. Problems are printed to the terminal.
+Add `--fragment` for body-only output.
 
 ## Layout
 
 | Path                  | Contents                                   |
 |-----------------------|--------------------------------------------|
-| `crates/docmark-core` | The engine: lexer, parsers, tree, validator |
+| `crates/docmark-core` | The engine: lexer, parsers, tree, validator, HTML renderer |
 | `crates/docmark-cli`  | The `docmark` program (placeholder)         |
 | `tests/suite/`        | All test code                               |
-| `tests/valid/`        | `.dm` files that must produce no problems   |
+| `tests/valid/`        | `.dm` files that must produce no problems, each with a golden `.html` |
 | `tests/invalid/`      | `.dm` files named `DMxxx_*.dm`, which must report that code |
 | `spec/`               | Grammar and error codes                     |
 
@@ -80,6 +97,8 @@ Run these before every commit (CI runs the same checks):
 
 Every bug fix needs a test in `tests/suite/regression_tests.rs`.
 To cover a new kind of mistake, add a file such as `tests/invalid/DM020_my_case.dm`.
+After an intended change to the HTML output, refresh the golden files with
+`UPDATE_GOLDEN=1 cargo test --test html` and review the diff.
 
 ## License
 

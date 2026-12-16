@@ -1,0 +1,63 @@
+<h1 id="top">DocMark showcase</h1>
+<p>DocMark turns plain text into a clean web page. You can write <strong>bold</strong>,
+<em>italic</em>, <code>inline code</code> and <a href="https://example.com">links</a>, or jump to the
+<a href="#features">table of features</a>.</p>
+<h2 id="features">Features</h2>
+<ul>
+<li>Headings, paragraphs and lists
+<ul>
+<li>Lists can nest</li>
+<li>and mix bullets with numbers:
+<ol>
+<li>first</li>
+<li>second</li>
+</ol>
+</li>
+</ul>
+</li>
+<li>Callouts, tables, columns, code and maths</li>
+</ul>
+<aside class="dm-callout dm-callout--tip">
+<p class="dm-callout__title">Tip</p>
+<p>Callouts hold <strong>any</strong> blocks, even lists:</p>
+<ul>
+<li>like this one</li>
+</ul>
+</aside>
+<aside class="dm-callout dm-callout--warning">
+<p>Careful: unclosed blocks are reported with the line they started on.</p>
+</aside>
+<h3>A table</h3>
+<div class="dm-table-wrap">
+<table class="dm-table">
+<thead>
+<tr><th scope="col">Block</th><th scope="col">Contents</th></tr>
+</thead>
+<tbody>
+<tr><td><code>code</code></td><td>Raw text</td></tr>
+<tr><td><code>callout</code></td><td>Other blocks</td></tr>
+<tr><td><code>columns</code></td><td>Side-by-side blocks</td></tr>
+</tbody>
+</table>
+</div>
+<h3>Columns</h3>
+<div class="dm-columns" style="--cols: 2">
+<div class="dm-column">
+<p>Left side, with a <a href="docs/page.html">safe relative link</a>.</p>
+</div>
+<div class="dm-column">
+<aside class="dm-callout dm-callout--danger">
+<p class="dm-callout__title">Right side</p>
+<p>Columns can hold callouts too.</p>
+</aside>
+</div>
+</div>
+<h3>Code and maths</h3>
+<figure class="dm-code">
+<figcaption>main.rs</figcaption>
+<pre><code class="language-rust">fn main() {
+    println!(&quot;Hello &lt;world&gt; &amp; friends&quot;);
+}</code></pre>
+</figure>
+<pre class="dm-math">E = mc^2</pre>
+<p>Escaped markers stay plain: *not italic* and 5 * 3 * 2.</p>

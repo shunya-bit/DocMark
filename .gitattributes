@@ -1,0 +1,6 @@
+# Keep line endings identical on every system, so golden-file tests
+# compare the same bytes on Linux, macOS and Windows.
+*.dm   text eol=lf
+*.html text eol=lf
+*.rs   text eol=lf
+*.md   text eol=lf
