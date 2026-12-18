@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
+    /// A real mistake. `docmark check` fails because of it.
     Error,
+    /// Worth fixing, but the document is still fine.
     Warning,
 }
 
@@ -35,14 +37,15 @@ pub enum Code {
     DM030,
     /// Missing or unknown callout type.
     DM031,
-    /// A link uses a URL scheme that is never rendered (warning).
+    /// A link or image uses a URL scheme that is never rendered (warning).
     DM040,
+    /// A block is empty: an empty column, a table with no rows at all, or a callout or quote without content (warning).
+    DM050,
 }
 
-/// One problem found in a file: what, how serious, and where.
 impl Code {
     /// Every code, in order. A test keeps this in step with `spec/errors.md`.
-    pub const ALL: [Code; 11] = [
+    pub const ALL: [Code; 12] = [
         Code::DM001,
         Code::DM002,
         Code::DM003,
@@ -54,6 +57,7 @@ impl Code {
         Code::DM030,
         Code::DM031,
         Code::DM040,
+        Code::DM050,
     ];
 
     /// Look a code up by name, ignoring case: `"dm010"` finds `DM010`.
@@ -76,7 +80,8 @@ impl Code {
             Code::DM020 => "Duplicate heading id",
             Code::DM030 => "Table row has the wrong shape",
             Code::DM031 => "Missing or unknown callout type",
-            Code::DM040 => "Link uses a blocked URL scheme (warning)",
+            Code::DM040 => "Link or image uses a blocked URL scheme (warning)",
+            Code::DM050 => "Empty block (warning)",
         }
     }
 
@@ -138,10 +143,16 @@ Fix: add or remove cells, or add the missing | at the end of the row."#
 Fix: add or correct the type attribute."#
             }
             Code::DM040 => {
-                r#"A link target uses a scheme DocMark never turns into a link, such as javascript:
-or data:. Only http, https, mailto and links without a scheme (#id, /path,
-page.html) are allowed. The label is shown as plain text instead.
+                r#"A link or image target uses a scheme DocMark never renders, such as javascript:
+or data:. Only http, https, mailto and targets without a scheme (#id, /path,
+page.html) are allowed. A blocked link is shown as its label text; a blocked
+image is shown as its alt text.
 Fix: use an allowed URL."#
+            }
+            Code::DM050 => {
+                r#"A block has nothing in it: a columns block with an empty column, a table with
+nothing in it, or a callout or quote with no content. It is probably unfinished.
+Fix: add the missing content, or remove the block."#
             }
         }
     }
@@ -154,11 +165,16 @@ impl std::fmt::Display for Code {
     }
 }
 
+/// One problem found in a file: what, how serious, and where.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Diagnostic {
+    /// The stable code, such as `DM010`.
     pub code: Code,
+    /// Error or warning.
     pub severity: Severity,
+    /// What went wrong, in a sentence.
     pub message: String,
+    /// Where in the source it happened.
     pub span: Span,
 }
 

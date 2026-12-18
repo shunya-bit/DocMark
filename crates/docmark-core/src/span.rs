@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 /// `u32` keeps it small; the parser must reject files over 4 GiB.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Span {
+    /// First byte of the range.
     pub start: u32,
+    /// One past the last byte of the range.
     pub end: u32,
 }
 
@@ -29,7 +31,9 @@ impl Span {
 /// Human-facing position. Both numbers start at 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LineCol {
+    /// Line number, counting from 1.
     pub line: u32,
+    /// Column number, counting from 1.
     /// Counted in characters, not bytes, so non-ASCII text reports correctly.
     pub column: u32,
 }
@@ -43,6 +47,7 @@ pub struct LineIndex<'a> {
 }
 
 impl<'a> LineIndex<'a> {
+    /// Index `source`. Do this once per file, then ask for many positions.
     pub fn new(source: &'a str) -> Self {
         // An invisible byte-order mark (3 bytes) is not part of line 1.
         // The lexer skips it too, so positions agree with what editors show.

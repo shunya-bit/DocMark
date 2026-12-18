@@ -5,3 +5,5 @@
 .idea/
 .DS_Store
 # Cargo.lock is committed on purpose, because this project ships a program.
+# Output you generate while trying things out
+/page.html

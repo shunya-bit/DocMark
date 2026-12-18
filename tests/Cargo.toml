@@ -6,13 +6,14 @@ edition.workspace = true
 license.workspace = true
 publish = false          # test code is never released
 
-# The shared helpers in lib.rs use the core; the CLI tests call the CLI library.
+# The shared helpers in lib.rs use the core.
 [dependencies]
 docmark-core = { path = "../crates/docmark-core" }
 
+# Only the test files use these.
 [dev-dependencies]
-serde_json = "1"
 docmark-cli = { path = "../crates/docmark-cli" }
+serde_json = "1"
 
 # One entry per test file, since they live in suite/ instead of tests/.
 [lib]
@@ -69,3 +70,7 @@ path = "suite/html_tests.rs"
 [[test]]
 name = "polish"
 path = "suite/polish_tests.rs"
+
+[[test]]
+name = "syntax"
+path = "suite/syntax_tests.rs"

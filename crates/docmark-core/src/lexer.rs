@@ -16,29 +16,49 @@ pub enum LineKind {
     MetaStart,
     /// `## Title {#id}`
     Heading {
+        /// Number of `#` characters, 1 to 6.
         level: u8,
+        /// The title text, without the `#`s and the `{#id}`.
         text: Span,
+        /// The id inside `{#id}`, if there is one.
         id: Option<Span>,
     },
     /// `:::callout [type="info"]`
     FenceOpen {
+        /// How many colons the fence has.
         colons: u32,
+        /// The block type, such as `callout`.
         name: Span,
         /// Everything after the name. The parser validates it.
         attrs: Span,
     },
     /// `:::` on its own.
-    FenceClose { colons: u32 },
+    FenceClose {
+        /// How many colons the fence has.
+        colons: u32,
+    },
     /// `- item`, `* item` or `1. item`
-    ListItem { ordered: bool, text: Span },
+    ListItem {
+        /// `true` for numbered items.
+        ordered: bool,
+        /// The item text, after the marker.
+        text: Span,
+    },
+    /// `> quoted text`. `content` is what follows the `>` and one optional space.
+    Quote {
+        /// The text after the marker.
+        content: Span,
+    },
     /// `+++`, which separates columns.
     ColumnBreak,
     /// Anything else, including table rows and `@meta` entries.
     Text,
 }
 
+/// One labelled line of the source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Line {
+    /// What the line looks like.
     pub kind: LineKind,
     /// The whole line, without its line ending.
     pub span: Span,
@@ -57,16 +77,23 @@ pub fn lex(source: &str) -> Vec<Line> {
         // Drop "\n" or "\r\n" from the end.
         let line = raw.strip_suffix('\n').unwrap_or(raw);
         let line = line.strip_suffix('\r').unwrap_or(line);
-
-        let indent = line.len() - line.trim_start_matches(' ').len();
-        lines.push(Line {
-            kind: classify(line, indent, offset),
-            span: span(offset, offset + line.len()),
-            indent: indent as u32,
-        });
+        lines.push(lex_line(source, offset, offset + line.len()));
         offset += raw.len();
     }
     lines
+}
+
+/// Label the text `source[start..end]`, which must be one line without its
+/// line ending. The parser also uses this to read the inside of a quote:
+/// it labels the text after each `>` as if it were a line of its own.
+pub(crate) fn lex_line(source: &str, start: usize, end: usize) -> Line {
+    let line = &source[start..end];
+    let indent = line.len() - line.trim_start_matches(' ').len();
+    Line {
+        kind: classify(line, indent, start),
+        span: span(start, end),
+        indent: indent as u32,
+    }
 }
 
 fn span(start: usize, end: usize) -> Span {
@@ -85,14 +112,28 @@ fn classify(line: &str, indent: usize, base: usize) -> LineKind {
     if let Some(item) = list_item(line, indent, base) {
         return item;
     }
-    match line {
-        "+++" => return LineKind::ColumnBreak,
-        "@meta {" => return LineKind::MetaStart,
-        _ => {}
+    if line == "+++" {
+        return LineKind::ColumnBreak;
+    }
+    if is_meta_start(line) {
+        return LineKind::MetaStart;
+    }
+    // Quotes must start in the first column.
+    if indent == 0 && line.starts_with('>') {
+        let marker = if line[1..].starts_with(' ') { 2 } else { 1 };
+        return LineKind::Quote {
+            content: span(base + marker, base + line.len()),
+        };
     }
     heading(line, base)
         .or_else(|| fence(line, base))
         .unwrap_or(LineKind::Text)
+}
+
+/// `@meta {`, with any number of spaces (or none) before the brace.
+fn is_meta_start(line: &str) -> bool {
+    line.strip_prefix("@meta")
+        .is_some_and(|rest| rest.trim_start_matches(' ') == "{")
 }
 
 fn list_item(line: &str, indent: usize, base: usize) -> Option<LineKind> {

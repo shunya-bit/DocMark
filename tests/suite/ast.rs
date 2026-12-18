@@ -56,8 +56,13 @@ fn every_node_survives_a_json_round_trip() {
                 span,
             },
             Block::Table {
+                alignments: vec![Alignment::Center],
                 headers: vec![text("h")],
                 rows: vec![vec![text("v")]],
+                span,
+            },
+            Block::Quote {
+                children: vec![para.clone()],
                 span,
             },
             Block::Columns {
@@ -85,4 +90,38 @@ fn json_shape_is_stable() {
     assert_eq!(json, r#"{"type":"text","value":"a"}"#);
     let kind = serde_json::to_string(&CalloutKind::Warning).unwrap();
     assert_eq!(kind, r#""warning""#);
+}
+
+#[test]
+fn new_nodes_have_the_documented_json_shape() {
+    let image = Inline::Image {
+        alt: "a".into(),
+        url: "x.png".into(),
+    };
+    assert_eq!(
+        serde_json::to_string(&image).unwrap(),
+        r#"{"type":"image","value":{"alt":"a","url":"x.png"}}"#
+    );
+    let quote = Block::Quote {
+        children: vec![],
+        span: Span::new(0, 1),
+    };
+    assert_eq!(
+        serde_json::to_string(&quote).unwrap(),
+        r#"{"type":"quote","children":[],"span":{"start":0,"end":1}}"#
+    );
+    assert_eq!(
+        serde_json::to_string(&Alignment::Center).unwrap(),
+        r#""center""#
+    );
+}
+
+#[test]
+fn table_json_without_alignments_still_loads() {
+    // Output written before alignments existed must still be readable.
+    let old = r#"{"type":"table","headers":[],"rows":[],"span":{"start":0,"end":1}}"#;
+    let Block::Table { alignments, .. } = serde_json::from_str(old).unwrap() else {
+        panic!("expected a table");
+    };
+    assert!(alignments.is_empty());
 }

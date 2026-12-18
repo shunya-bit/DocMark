@@ -1,5 +1,5 @@
-//! Inline parser: `**bold**`, `*italic*`, `` `code` ``, `[label](url)`
-//! and backslash escapes.
+//! Inline parser: `**bold**`, `*italic*`, `` `code` ``, `[label](url)`,
+//! `![alt](url)` and backslash escapes.
 //!
 //! It reads the text once, keeping a stack of markers that are still open.
 //! A marker that never closes is plain text, so this can never fail.
@@ -17,6 +17,7 @@ enum Marker {
     Bold,
     Italic,
     Link,
+    Image,
 }
 
 impl Marker {
@@ -27,6 +28,7 @@ impl Marker {
             Marker::Bold => "**",
             Marker::Italic => "*",
             Marker::Link => "[",
+            Marker::Image => "![",
         }
     }
 }
@@ -75,6 +77,10 @@ pub fn parse_inlines(text: &str) -> Vec<Inline> {
             '[' => {
                 open(&mut stack, Marker::Link);
                 pos += 1;
+            }
+            '!' if rest.starts_with("![") => {
+                open(&mut stack, Marker::Image);
+                pos += 2;
             }
             ']' => pos += close_link(&mut stack, rest),
             _ => {
@@ -142,9 +148,11 @@ fn star(stack: &mut Vec<Frame>, text: &str, pos: usize) -> usize {
     len
 }
 
-/// Handle `]`, which may finish a link. Returns the number of bytes used.
+/// Handle `]`, which may finish a link or an image.
+/// Returns the number of bytes used.
 fn close_link(stack: &mut Vec<Frame>, rest: &str) -> usize {
-    let Some(mut i) = stack.iter().rposition(|f| f.marker == Marker::Link) else {
+    let opener = |f: &Frame| matches!(f.marker, Marker::Link | Marker::Image);
+    let Some(mut i) = stack.iter().rposition(opener) else {
         push_text(stack, "]");
         return 1;
     };
@@ -157,21 +165,44 @@ fn close_link(stack: &mut Vec<Frame>, rest: &str) -> usize {
         push_text(stack, "]");
         return 1;
     };
+    let is_image = stack[i].marker == Marker::Image;
     // Links cannot contain links, so outer "[" markers become text.
-    while let Some(outer) = stack[..i].iter().rposition(|f| f.marker == Marker::Link) {
-        flatten(stack, outer);
-        i -= 1;
+    // (An image may sit inside a link: `[![logo](a.png)](home)`.)
+    if !is_image {
+        while let Some(outer) = stack[..i].iter().rposition(|f| f.marker == Marker::Link) {
+            flatten(stack, outer);
+            i -= 1;
+        }
     }
     if let Some(frame) = stack.pop() {
-        push(
-            stack,
+        let node = if is_image {
+            Inline::Image {
+                alt: plain_text(&frame.out),
+                url,
+            }
+        } else {
             Inline::Link {
                 label: frame.out,
                 url,
-            },
-        );
+            }
+        };
+        push(stack, node);
     }
     1 + used
+}
+
+/// The text of some inlines with all formatting removed (for image `alt`).
+fn plain_text(items: &[Inline]) -> String {
+    let mut text = String::new();
+    for item in items {
+        match item {
+            Inline::Text(t) | Inline::Code(t) => text.push_str(t),
+            Inline::Bold(inner) | Inline::Italic(inner) => text.push_str(&plain_text(inner)),
+            Inline::Link { label, .. } => text.push_str(&plain_text(label)),
+            Inline::Image { alt, .. } => text.push_str(alt),
+        }
+    }
+    text
 }
 
 /// Read `(url)`. Returns the URL and the bytes used, brackets included.

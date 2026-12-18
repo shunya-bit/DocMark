@@ -5,8 +5,9 @@
 //! * Links with unsafe schemes (`javascript:` and friends) are not emitted
 //!   as links; only their label text appears.
 //! * The renderer never writes raw HTML supplied by the document.
+//! * Images are emitted only for allowed URLs; otherwise the alt text is shown.
 
-use crate::ast::{Block, CalloutKind, Document, Inline, MetaValue};
+use crate::ast::{Alignment, Block, CalloutKind, Document, Inline, MetaValue};
 use crate::url::is_safe_url;
 
 /// Options for [`render_html_with`].
@@ -26,6 +27,10 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.65 syste
 .dm-document { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 2rem 0 0.75rem; }
 a { color: #2f6fed; }
+img { max-width: 100%; height: auto; }
+blockquote { margin: 1.25rem 0; padding: 0.1rem 1rem; border-left: 4px solid var(--line); color: var(--muted); }
+blockquote > :first-child { margin-top: 0.5rem; }
+blockquote > :last-child { margin-bottom: 0.5rem; }
 code { background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; font-size: 0.92em; }
 .dm-code { margin: 1.25rem 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .dm-code figcaption { padding: 0.35rem 0.9rem; font: 0.8rem monospace; color: var(--muted); border-bottom: 1px solid var(--line); }
@@ -42,9 +47,12 @@ code { background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; fo
 .dm-table-wrap { overflow-x: auto; margin: 1.25rem 0; }
 .dm-table { border-collapse: collapse; width: 100%; }
 .dm-table th, .dm-table td { padding: 0.5rem 0.75rem; border: 1px solid var(--line); text-align: left; }
+.dm-table .dm-align-center { text-align: center; }
+.dm-table .dm-align-right { text-align: right; }
 .dm-table th { background: var(--code-bg); }
 .dm-columns { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 1.5rem; margin: 1.25rem 0; }
 @media (max-width: 40rem) { .dm-columns { grid-template-columns: 1fr; } }
+@media print { body { background: #fff; color: #000; } .dm-code, .dm-callout, .dm-table-wrap, blockquote, figure, img { break-inside: avoid; } .dm-code pre { overflow: visible; white-space: pre-wrap; } }
 ";
 
 /// Render the body content only (no `<html>` wrapper).
@@ -82,7 +90,7 @@ pub fn render_html_with(doc: &Document, options: &HtmlOptions) -> String {
     page.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
     // Defence in depth: even if something slipped through, the browser
     // would refuse to run scripts or load remote resources.
-    page.push_str("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n");
+    page.push_str("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src *; style-src 'unsafe-inline'\">\n");
     page.push_str("<title>");
     escape_into(&mut page, title);
     page.push_str("</title>\n<style>\n");
@@ -182,7 +190,7 @@ fn block(out: &mut String, item: &Block) {
                 CalloutKind::Danger => "danger",
             };
             out.push_str(&format!(
-                "<aside class=\"dm-callout dm-callout--{name}\">\n"
+                "<aside class=\"dm-callout dm-callout--{name}\" role=\"note\">\n"
             ));
             if let Some(title) = title {
                 out.push_str("<p class=\"dm-callout__title\">");
@@ -192,16 +200,26 @@ fn block(out: &mut String, item: &Block) {
             blocks(out, children);
             out.push_str("</aside>\n");
         }
-        Block::Table { headers, rows, .. } => {
+        Block::Quote { children, .. } => {
+            out.push_str("<blockquote>\n");
+            blocks(out, children);
+            out.push_str("</blockquote>\n");
+        }
+        Block::Table {
+            alignments,
+            headers,
+            rows,
+            ..
+        } => {
             out.push_str("<div class=\"dm-table-wrap\">\n<table class=\"dm-table\">\n");
             if !headers.is_empty() {
                 out.push_str("<thead>\n");
-                table_row(out, headers, "th");
+                table_row(out, headers, "th", alignments);
                 out.push_str("</thead>\n");
             }
             out.push_str("<tbody>\n");
             for row in rows {
-                table_row(out, row, "td");
+                table_row(out, row, "td", alignments);
             }
             out.push_str("</tbody>\n</table>\n</div>\n");
         }
@@ -242,12 +260,18 @@ fn block(out: &mut String, item: &Block) {
     }
 }
 
-fn table_row(out: &mut String, cells: &[Vec<Inline>], tag: &str) {
+fn table_row(out: &mut String, cells: &[Vec<Inline>], tag: &str, alignments: &[Alignment]) {
     out.push_str("<tr>");
-    for cell in cells {
+    for (index, cell) in cells.iter().enumerate() {
         out.push_str(&format!("<{tag}"));
         if tag == "th" {
             out.push_str(" scope=\"col\"");
+        }
+        // A fixed class name, never text from the document.
+        match alignments.get(index) {
+            Some(Alignment::Center) => out.push_str(" class=\"dm-align-center\""),
+            Some(Alignment::Right) => out.push_str(" class=\"dm-align-right\""),
+            _ => {}
         }
         out.push('>');
         inline_list(out, cell);
@@ -279,6 +303,18 @@ fn inline(out: &mut String, item: &Inline) {
             out.push_str("<code>");
             escape_into(out, text);
             out.push_str("</code>");
+        }
+        Inline::Image { alt, url } => {
+            if is_safe_url(url) {
+                out.push_str("<img src=\"");
+                escape_into(out, url);
+                out.push_str("\" alt=\"");
+                escape_into(out, alt);
+                out.push_str("\" loading=\"lazy\" referrerpolicy=\"no-referrer\">");
+            } else {
+                // Unsafe target: show the description as plain text.
+                escape_into(out, alt);
+            }
         }
         Inline::Link { label, url } => {
             if is_safe_url(url) {

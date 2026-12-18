@@ -3,6 +3,8 @@
 //! Most users need only two calls: [`check`] to parse and validate, then
 //! [`render_html_with`] to produce a page.
 
+#![warn(missing_docs)]
+
 pub mod ast;
 pub mod diagnostic;
 pub mod html;
@@ -14,7 +16,7 @@ pub mod url;
 pub mod validator;
 
 // Re-export the common types so users can write `docmark_core::Document`.
-pub use ast::{Block, CalloutKind, Document, Inline, MetaBlock, MetaValue};
+pub use ast::{Alignment, Block, CalloutKind, Document, Inline, MetaBlock, MetaValue};
 pub use diagnostic::{Code, Diagnostic, Severity};
 pub use html::{render_html, render_html_with, HtmlOptions};
 pub use inline::parse_inlines;

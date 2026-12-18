@@ -87,6 +87,7 @@ fn wrong_command_lines_exit_with_2_and_a_hint() {
         &["html", "-o"],
         &["ast", "--fragment", "-"],
         &["explain", "DM010", "DM011"],
+        &["check", "-", "-"], // standard input can only be read once
     ] {
         let (code, out, err) = run(args, b"");
         assert_eq!(code, EXIT_FAILURE, "{args:?}");
@@ -152,6 +153,11 @@ fn check_walks_folders_and_skips_hidden_ones() {
     assert_eq!(code, EXIT_PROBLEMS);
     assert!(out.contains("checked 2 file(s): 1 error(s)"), "{out}");
     assert!(out.contains(&format!("{bad}:1:1: error[DM010]")), "{out}");
+
+    // The .dm extension may be written in capitals.
+    dir.write("SHOUT.DM", ":::code\nx\n");
+    let (_, out, _) = run(&["check", dir.path().to_str().expect("utf-8 path")], b"");
+    assert!(out.contains("checked 3 file(s): 2 error(s)"), "{out}");
 
     // An empty folder is a mistake worth telling about.
     let empty = TempDir::new("empty");

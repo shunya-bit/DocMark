@@ -161,7 +161,11 @@ fn walk(dir: &Path, files: &mut Vec<String>) -> Result<(), CliError> {
             if !name.starts_with('.') && name != "target" && name != "node_modules" {
                 walk(&path, files)?;
             }
-        } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "dm") {
+        } else if kind.is_file()
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("dm"))
+        {
             files.push(path.to_string_lossy().into_owned());
         }
     }
@@ -178,6 +182,12 @@ pub fn check(args: &[String], stdin: &mut dyn Read, out: &mut dyn Write) -> Resu
     if args.paths.is_empty() {
         return Err(CliError::Usage(
             "`check` needs at least one file or folder (or - for standard input)".into(),
+        ));
+    }
+    // Standard input can only be read once.
+    if args.paths.iter().filter(|p| *p == "-").count() > 1 {
+        return Err(CliError::Usage(
+            "standard input (-) can only be given once".into(),
         ));
     }
     let files = collect_files(&args.paths)?;

@@ -114,7 +114,7 @@ fn block_spans(blocks: &[Block], out: &mut Vec<Span>) {
             | Block::Code { span, .. }
             | Block::Math { span, .. }
             | Block::Table { span, .. } => out.push(*span),
-            Block::Callout { span, children, .. } => {
+            Block::Callout { span, children, .. } | Block::Quote { span, children } => {
                 out.push(*span);
                 block_spans(children, out);
             }

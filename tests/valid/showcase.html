@@ -15,28 +15,40 @@
 </li>
 </ul>
 </li>
-<li>Callouts, tables, columns, code and maths</li>
+<li>Callouts, quotes, images, tables, columns, code and maths</li>
+<li>List items can wrap onto the next line, as long as the
+extra lines are indented</li>
 </ul>
-<aside class="dm-callout dm-callout--tip">
+<aside class="dm-callout dm-callout--tip" role="note">
 <p class="dm-callout__title">Tip</p>
 <p>Callouts hold <strong>any</strong> blocks, even lists:</p>
 <ul>
 <li>like this one</li>
 </ul>
 </aside>
-<aside class="dm-callout dm-callout--warning">
+<aside class="dm-callout dm-callout--warning" role="note">
 <p>Careful: unclosed blocks are reported with the line they started on.</p>
 </aside>
+<h3>A quote</h3>
+<blockquote>
+<p>Good documentation is part of the product.</p>
+<ul>
+<li>Quotes can hold lists,</li>
+<li>and <strong>formatting</strong>.</li>
+</ul>
+</blockquote>
+<h3>An image</h3>
+<p><img src="tiny.png" alt="A tiny grey square" loading="lazy" referrerpolicy="no-referrer"></p>
 <h3>A table</h3>
 <div class="dm-table-wrap">
 <table class="dm-table">
 <thead>
-<tr><th scope="col">Block</th><th scope="col">Contents</th></tr>
+<tr><th scope="col">Block</th><th scope="col">Contents</th><th scope="col" class="dm-align-right">Count</th></tr>
 </thead>
 <tbody>
-<tr><td><code>code</code></td><td>Raw text</td></tr>
-<tr><td><code>callout</code></td><td>Other blocks</td></tr>
-<tr><td><code>columns</code></td><td>Side-by-side blocks</td></tr>
+<tr><td><code>code</code></td><td>Raw text</td><td class="dm-align-right">1</td></tr>
+<tr><td><code>callout</code></td><td>Other blocks</td><td class="dm-align-right">4</td></tr>
+<tr><td><code>columns</code></td><td>Side-by-side blocks</td><td class="dm-align-right">2</td></tr>
 </tbody>
 </table>
 </div>
@@ -46,7 +58,7 @@
 <p>Left side, with a <a href="docs/page.html">safe relative link</a>.</p>
 </div>
 <div class="dm-column">
-<aside class="dm-callout dm-callout--danger">
+<aside class="dm-callout dm-callout--danger" role="note">
 <p class="dm-callout__title">Right side</p>
 <p>Columns can hold callouts too.</p>
 </aside>

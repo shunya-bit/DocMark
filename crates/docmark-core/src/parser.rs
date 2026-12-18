@@ -3,10 +3,10 @@
 //! It never stops at the first mistake. Each problem becomes a `Diagnostic`
 //! and parsing carries on. Text inside blocks goes to the inline parser.
 
-use crate::ast::{Block, CalloutKind, Document, Inline, MetaBlock, MetaValue};
+use crate::ast::{Alignment, Block, CalloutKind, Document, Inline, MetaBlock, MetaValue};
 use crate::diagnostic::{Code, Diagnostic};
 use crate::inline::parse_inlines;
-use crate::lexer::{lex, Line, LineKind};
+use crate::lexer::{lex, lex_line, Line, LineKind};
 use crate::span::Span;
 use std::collections::BTreeMap;
 
@@ -24,6 +24,7 @@ pub fn parse(source: &str) -> (Document, Vec<Diagnostic>) {
         lines: lex(source),
         pos: 0,
         fences: Vec::new(),
+        depth_base: 0,
         diagnostics: Vec::new(),
     };
 
@@ -48,6 +49,9 @@ struct Parser<'a> {
     pos: usize,
     /// Colon counts of the container blocks that are still open.
     fences: Vec<u32>,
+    /// Nesting depth outside the current quote, so that blocks and quotes
+    /// share one limit.
+    depth_base: usize,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -105,6 +109,7 @@ impl<'a> Parser<'a> {
                 // Read it anyway, so its entries do not become paragraphs.
                 self.meta();
             }
+            LineKind::Quote { .. } => self.quote(out),
             LineKind::Text | LineKind::ColumnBreak => out.push(self.paragraph()),
         }
     }
@@ -128,6 +133,49 @@ impl<'a> Parser<'a> {
             inlines: parse_inlines(&parts.join("\n")),
             span,
         }
+    }
+
+    /// A run of `>` lines becomes one quote. The text after each `>` is
+    /// labelled again and parsed like a small document of its own, so a
+    /// quote can hold headings, lists, code, other quotes and so on.
+    fn quote(&mut self, out: &mut Vec<Block>) {
+        let mut inner = Vec::new();
+        let mut span = self.lines[self.pos].span;
+        while let Some(line) = self.peek() {
+            let LineKind::Quote { content } = line.kind else {
+                break;
+            };
+            self.pos += 1;
+            span = span.merge(line.span);
+            // Same bytes in the same file, so spans stay exact.
+            inner.push(lex_line(
+                self.source,
+                content.start as usize,
+                line.span.end as usize,
+            ));
+        }
+
+        if self.depth_base + self.fences.len() >= MAX_DEPTH {
+            self.error(Code::DM012, "Quotes are nested too deeply", span);
+            return;
+        }
+
+        // Parse the inside with fresh state, then put the outer state back.
+        let outer_lines = std::mem::replace(&mut self.lines, inner);
+        let outer_pos = std::mem::replace(&mut self.pos, 0);
+        let outer_fences = std::mem::take(&mut self.fences);
+        self.depth_base += outer_fences.len() + 1;
+
+        let mut children = Vec::new();
+        while self.pos < self.lines.len() {
+            self.block(&mut children);
+        }
+
+        self.depth_base -= outer_fences.len() + 1;
+        self.fences = outer_fences;
+        self.pos = outer_pos;
+        self.lines = outer_lines;
+        out.push(Block::Quote { children, span });
     }
 
     /// A run of items at one indent. Items 2+ spaces deeper are nested.
@@ -164,9 +212,22 @@ impl<'a> Parser<'a> {
             }
             self.pos += 1;
             span = span.merge(line.span);
+            // Plain lines indented deeper than the marker continue the item.
+            let mut text_span = text;
+            let mut pieces = vec![text];
+            while let Some(next) = self.peek() {
+                if next.kind != LineKind::Text || next.indent <= line.indent {
+                    break;
+                }
+                self.pos += 1;
+                span = span.merge(next.span);
+                text_span = text_span.merge(next.span);
+                pieces.push(next.span);
+            }
+            let lines: Vec<&str> = pieces.iter().map(|&s| self.text(s).trim()).collect();
             items.push(vec![Block::Paragraph {
-                inlines: parse_inlines(self.text(text)),
-                span: text,
+                inlines: parse_inlines(&lines.join("\n")),
+                span: text_span,
             }]);
         }
         Block::List {
@@ -179,7 +240,7 @@ impl<'a> Parser<'a> {
     /// A `:::type` block. `pos` is on the opening line.
     fn fenced(&mut self, open: Line, colons: u32, name: Span, attrs: Span, out: &mut Vec<Block>) {
         self.pos += 1;
-        if self.fences.len() >= MAX_DEPTH {
+        if self.depth_base + self.fences.len() >= MAX_DEPTH {
             self.error(Code::DM012, "Blocks are nested too deeply", open.span);
             return;
         }
@@ -360,7 +421,13 @@ impl<'a> Parser<'a> {
 
     /// Build a table; the first row is the header.
     fn table(&mut self, lines: &[Span], span: Span) -> Block {
+        if lines.iter().all(|&line| self.text(line).trim().is_empty()) {
+            let message = "This table has no content";
+            self.diagnostics
+                .push(Diagnostic::warning(Code::DM050, message, span));
+        }
         let mut headers: Option<Vec<Vec<Inline>>> = None;
+        let mut alignments: Option<Vec<Alignment>> = None;
         let mut rows = Vec::new();
         for &line in lines {
             let text = self.text(line).trim();
@@ -371,10 +438,11 @@ impl<'a> Parser<'a> {
                 self.error(Code::DM030, "A row must start and end with |", line);
                 continue;
             };
-            // A Markdown-style row such as |---|:---:| (it may set alignment in
-            // other tools) is accepted right after the header and skipped.
+            // A Markdown-style row such as |---|:---:| is accepted right after
+            // the header. It is not shown; it sets the column alignment.
             let after_header = headers.as_ref().is_some_and(|h| h.len() == cells.len());
             if after_header && rows.is_empty() && cells.iter().all(|c| is_separator_cell(c)) {
+                alignments = Some(cells.iter().map(|c| alignment_of(c)).collect());
                 continue;
             }
             let cells: Vec<Vec<Inline>> = cells.iter().map(|c| parse_inlines(c)).collect();
@@ -390,8 +458,10 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+        let headers = headers.unwrap_or_default();
         Block::Table {
-            headers: headers.unwrap_or_default(),
+            alignments: alignments.unwrap_or_else(|| vec![Alignment::None; headers.len()]),
+            headers,
             rows,
             span,
         }
@@ -559,4 +629,16 @@ fn is_separator_cell(cell: &str) -> bool {
     let cell = cell.strip_prefix(':').unwrap_or(cell);
     let cell = cell.strip_suffix(':').unwrap_or(cell);
     !cell.is_empty() && cell.chars().all(|c| c == '-')
+}
+
+/// The alignment a separator cell asks for: `:---` left, `:---:` centre,
+/// `---:` right, `---` none.
+fn alignment_of(cell: &str) -> Alignment {
+    let cell = cell.trim();
+    match (cell.starts_with(':'), cell.ends_with(':')) {
+        (true, true) => Alignment::Center,
+        (true, false) => Alignment::Left,
+        (false, true) => Alignment::Right,
+        (false, false) => Alignment::None,
+    }
 }

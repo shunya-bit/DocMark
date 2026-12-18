@@ -2,8 +2,8 @@
 //!
 //! The parser already reports mistakes it can see in one place (bad
 //! tables, unknown callout types, ...). This stage reports mistakes that
-//! need the full tree: two headings sharing one id, or a link the HTML
-//! renderer will refuse to emit.
+//! need the full tree: two headings sharing one id, a link or image the
+//! HTML renderer will refuse to emit, or a block with nothing in it.
 
 use crate::ast::{Block, Document, Inline};
 use crate::diagnostic::{Code, Diagnostic};
@@ -39,14 +39,29 @@ fn visit<'a>(blocks: &'a [Block], seen: &mut HashSet<&'a str>, found: &mut Vec<D
                 headers,
                 rows,
                 span,
+                ..
             } => {
                 for cell in headers.iter().chain(rows.iter().flatten()) {
                     visit_inlines(cell, *span, found);
                 }
             }
             // Headings and links can hide inside containers, so look there too.
-            Block::Callout { children, .. } => visit(children, seen, found),
-            Block::Columns { columns, .. } => {
+            Block::Callout { children, span, .. } => {
+                if children.is_empty() {
+                    empty(found, "This callout has no content", *span);
+                }
+                visit(children, seen, found);
+            }
+            Block::Quote { children, span } => {
+                if children.is_empty() {
+                    empty(found, "This quote has no content", *span);
+                }
+                visit(children, seen, found);
+            }
+            Block::Columns { columns, span } => {
+                if columns.iter().any(Vec::is_empty) {
+                    empty(found, "This columns block has an empty column", *span);
+                }
                 for column in columns {
                     visit(column, seen, found);
                 }
@@ -61,22 +76,32 @@ fn visit<'a>(blocks: &'a [Block], seen: &mut HashSet<&'a str>, found: &mut Vec<D
     }
 }
 
-/// Warn about links the renderer will not emit. Inlines carry no span of
-/// their own, so the warning points at the block that holds them.
+fn empty(found: &mut Vec<Diagnostic>, message: &str, span: Span) {
+    found.push(Diagnostic::warning(Code::DM050, message, span));
+}
+
+/// Warn about links and images the renderer will not emit. Inlines carry no
+/// span of their own, so the warning points at the block that holds them.
 fn visit_inlines(inlines: &[Inline], span: Span, found: &mut Vec<Diagnostic>) {
     for inline in inlines {
         match inline {
             Inline::Link { label, url } => {
-                if !is_safe_url(url) {
-                    // Keep the message short even for a huge URL.
-                    let shown: String = url.chars().take(40).collect();
-                    let message = format!("Blocked link target `{shown}`: shown as plain text");
-                    found.push(Diagnostic::warning(Code::DM040, message, span));
-                }
+                blocked(found, "link", url, span);
                 visit_inlines(label, span, found);
             }
+            Inline::Image { url, .. } => blocked(found, "image", url, span),
             Inline::Bold(inner) | Inline::Italic(inner) => visit_inlines(inner, span, found),
             Inline::Text(_) | Inline::Code(_) => {}
         }
+    }
+}
+
+fn blocked(found: &mut Vec<Diagnostic>, what: &str, url: &str, span: Span) {
+    if !is_safe_url(url) {
+        // Keep the message short even for a huge URL.
+        let shown: String = url.chars().take(40).collect();
+        let message =
+            format!("Blocked {what} target `{shown}`: it will not be rendered as a {what}");
+        found.push(Diagnostic::warning(Code::DM040, message, span));
     }
 }

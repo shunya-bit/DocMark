@@ -64,7 +64,7 @@ fn lists_are_tight_and_nest() {
 #[test]
 fn callouts_columns_tables_and_code() {
     let out = html(":::callout [type=\"danger\" title=\"Stop\"]\nx\n:::\n");
-    assert!(out.contains("<aside class=\"dm-callout dm-callout--danger\">"));
+    assert!(out.contains("<aside class=\"dm-callout dm-callout--danger\" role=\"note\">"));
     assert!(out.contains("<p class=\"dm-callout__title\">Stop</p>"));
 
     let out = html("::::columns\na\n+++\nb\n+++\nc\n::::\n");
@@ -232,16 +232,18 @@ fn assert_only_known_tags(html: &str, source: &str) {
             "unexpected tag <{name}> from {source:?}\n{html}"
         );
     }
-    // No link may use a script-running scheme, however it is disguised.
-    for part in html.split("href=\"").skip(1) {
-        let href = part.split('"').next().unwrap_or("");
-        let cleaned: String = href
-            .chars()
-            .filter(|c| !c.is_control() && !c.is_whitespace())
-            .collect::<String>()
-            .to_ascii_lowercase();
-        for scheme in ["javascript:", "vbscript:", "data:", "file:"] {
-            assert!(!cleaned.starts_with(scheme), "{href:?} from {source:?}");
+    // No link or image may use a script-running scheme, however disguised.
+    for attribute in ["href=\"", "src=\""] {
+        for part in html.split(attribute).skip(1) {
+            let value = part.split('"').next().unwrap_or("");
+            let cleaned: String = value
+                .chars()
+                .filter(|c| !c.is_control() && !c.is_whitespace())
+                .collect::<String>()
+                .to_ascii_lowercase();
+            for scheme in ["javascript:", "vbscript:", "data:", "file:"] {
+                assert!(!cleaned.starts_with(scheme), "{value:?} from {source:?}");
+            }
         }
     }
 }
@@ -265,4 +267,64 @@ fn hostile_input_renders_without_crashing() {
     for source in &big {
         let _ = page(source);
     }
+}
+
+// ---------------------------------------------------------------------
+// Quotes, images, alignment, accessibility
+// ---------------------------------------------------------------------
+
+#[test]
+fn quotes_render_with_their_content() {
+    assert_eq!(
+        html("> # Title\n> text with **bold**\n>\n> - item\n"),
+        "<blockquote>\n<h1>Title</h1>\n<p>text with <strong>bold</strong></p>\n<ul>\n<li>item</li>\n</ul>\n</blockquote>\n"
+    );
+    assert_eq!(
+        html("> a\n> > b\n"),
+        "<blockquote>\n<p>a</p>\n<blockquote>\n<p>b</p>\n</blockquote>\n</blockquote>\n"
+    );
+}
+
+#[test]
+fn images_render_only_for_safe_targets() {
+    assert_eq!(
+        html("![A \"cat\" & dog](pics/cat.png)\n"),
+        "<p><img src=\"pics/cat.png\" alt=\"A &quot;cat&quot; &amp; dog\" loading=\"lazy\" referrerpolicy=\"no-referrer\"></p>\n"
+    );
+    // Unsafe targets fall back to the description as plain text.
+    for url in [
+        "javascript:alert(1)",
+        "data:image/png;base64,AAAA",
+        "JaVa\u{1}ScRiPt:x",
+    ] {
+        let out = html(&format!("![the alt]({url})\n"));
+        assert_eq!(out, "<p>the alt</p>\n", "{url:?}");
+    }
+    // An image inside a link keeps both.
+    let out = html("[![logo](a.png)](https://example.com)\n");
+    assert!(
+        out.contains("<a href=\"https://example.com\"><img src=\"a.png\""),
+        "{out}"
+    );
+}
+
+#[test]
+fn table_alignment_uses_fixed_class_names() {
+    let out = html(":::table\n| L | C | R | N |\n|:--|:-:|--:|---|\n| 1 | 2 | 3 | 4 |\n:::\n");
+    assert!(out.contains("<th scope=\"col\">L</th>"), "{out}");
+    assert!(
+        out.contains("<th scope=\"col\" class=\"dm-align-center\">C</th>"),
+        "{out}"
+    );
+    assert!(out.contains("<td class=\"dm-align-right\">3</td>"), "{out}");
+    assert!(out.contains("<td>4</td>"), "{out}");
+}
+
+#[test]
+fn standalone_policy_allows_images_but_nothing_else() {
+    let out = page("x");
+    assert!(
+        out.contains("content=\"default-src 'none'; img-src *; style-src 'unsafe-inline'\""),
+        "{out}"
+    );
 }

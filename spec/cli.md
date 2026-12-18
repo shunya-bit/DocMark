@@ -20,8 +20,8 @@ notes.dm:12:1: error[DM010]: Unclosed block
 checked 1 file(s): 1 error(s), 0 warning(s)
 ```
 
-Folders are searched for `.dm` files. Hidden folders, `target` and `node_modules` are skipped, and symbolic
-links are not followed. A file named directly is checked whatever its extension.
+Folders are searched for `.dm` files (the extension may be in any capitalisation). Hidden folders, `target` and
+`node_modules` are skipped, and symbolic links are not followed. Standard input (`-`) can be given only once. A file named directly is checked whatever its extension.
 `--deny-warnings` makes warnings (such as `DM040`) fail the run too.
 
 ### `html`

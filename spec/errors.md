@@ -12,4 +12,5 @@
 | DM020 | Duplicate heading `{#id}`                     |
 | DM030 | Table row has the wrong number of cells       |
 | DM031 | Missing or unknown callout type               |
-| DM040 | Link uses a blocked URL scheme (warning)      |
+| DM040 | Link or image uses a blocked URL scheme (warning) |
+| DM050 | Empty block: column, table, callout or quote (warning) |

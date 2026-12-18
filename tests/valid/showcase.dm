@@ -17,7 +17,9 @@ DocMark turns plain text into a clean web page. You can write **bold**,
   - and mix bullets with numbers:
     1. first
     2. second
-- Callouts, tables, columns, code and maths
+- Callouts, quotes, images, tables, columns, code and maths
+- List items can wrap onto the next line, as long as the
+  extra lines are indented
 
 :::callout [type="tip" title="Tip"]
 Callouts hold **any** blocks, even lists:
@@ -29,13 +31,25 @@ Callouts hold **any** blocks, even lists:
 Careful: unclosed blocks are reported with the line they started on.
 :::
 
+### A quote
+
+> Good documentation is part of the product.
+>
+> - Quotes can hold lists,
+> - and **formatting**.
+
+### An image
+
+![A tiny grey square](tiny.png)
+
 ### A table
 
 :::table
-| Block | Contents |
-| `code` | Raw text |
-| `callout` | Other blocks |
-| `columns` | Side-by-side blocks |
+| Block | Contents | Count |
+|:------|:---------|------:|
+| `code` | Raw text | 1 |
+| `callout` | Other blocks | 4 |
+| `columns` | Side-by-side blocks | 2 |
 :::
 
 ### Columns
