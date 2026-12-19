@@ -25,12 +25,14 @@ pub fn parse(source: &str) -> (Document, Vec<Diagnostic>) {
         pos: 0,
         fences: Vec::new(),
         depth_base: 0,
+        splitting: false,
+        late_meta: None,
         diagnostics: Vec::new(),
     };
 
     // `@meta` only counts if it is the first non-blank line.
     parser.skip_blank();
-    let meta = match parser.peek() {
+    let mut meta = match parser.peek() {
         Some(line) if line.kind == LineKind::MetaStart => Some(parser.meta()),
         _ => None,
     };
@@ -38,6 +40,11 @@ pub fn parse(source: &str) -> (Document, Vec<Diagnostic>) {
     let mut blocks = Vec::new();
     while parser.pos < parser.lines.len() {
         parser.block(&mut blocks);
+    }
+    // A header found too late is reported (DM001) but still used, unless a
+    // proper one came first.
+    if meta.is_none() {
+        meta = parser.late_meta.take();
     }
     (Document { meta, blocks }, parser.diagnostics)
 }
@@ -52,6 +59,11 @@ struct Parser<'a> {
     /// Nesting depth outside the current quote, so that blocks and quotes
     /// share one limit.
     depth_base: usize,
+    /// Is the block being read directly inside `:::columns`? Only there does
+    /// a `+++` line start a new column; everywhere else it is plain text.
+    splitting: bool,
+    /// The first `@meta` header found after other content (see `DM001`).
+    late_meta: Option<MetaBlock>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -107,7 +119,8 @@ impl<'a> Parser<'a> {
             LineKind::MetaStart => {
                 self.error(Code::DM001, "@meta must come first", line.span);
                 // Read it anyway, so its entries do not become paragraphs.
-                self.meta();
+                let late = self.meta();
+                self.late_meta.get_or_insert(late);
             }
             LineKind::Quote { .. } => self.quote(out),
             LineKind::Text | LineKind::ColumnBreak => out.push(self.paragraph()),
@@ -121,7 +134,8 @@ impl<'a> Parser<'a> {
         while let Some(line) = self.peek() {
             let is_break = line.kind == LineKind::ColumnBreak;
             // Inside columns, "+++" belongs to the columns block.
-            let text_like = line.kind == LineKind::Text || (is_break && parts.is_empty());
+            let text_like =
+                line.kind == LineKind::Text || (is_break && (parts.is_empty() || !self.splitting));
             if !text_like {
                 break;
             }
@@ -157,6 +171,12 @@ impl<'a> Parser<'a> {
 
         if self.depth_base + self.fences.len() >= MAX_DEPTH {
             self.error(Code::DM012, "Quotes are nested too deeply", span);
+            // Keep the text (without the first `>` level) as a plain paragraph.
+            let lines: Vec<&str> = inner.iter().map(|l| self.text(l.span).trim()).collect();
+            out.push(Block::Paragraph {
+                inlines: parse_inlines(&lines.join("\n")),
+                span,
+            });
             return;
         }
 
@@ -164,6 +184,7 @@ impl<'a> Parser<'a> {
         let outer_lines = std::mem::replace(&mut self.lines, inner);
         let outer_pos = std::mem::replace(&mut self.pos, 0);
         let outer_fences = std::mem::take(&mut self.fences);
+        let outer_splitting = std::mem::replace(&mut self.splitting, false);
         self.depth_base += outer_fences.len() + 1;
 
         let mut children = Vec::new();
@@ -173,6 +194,7 @@ impl<'a> Parser<'a> {
 
         self.depth_base -= outer_fences.len() + 1;
         self.fences = outer_fences;
+        self.splitting = outer_splitting;
         self.pos = outer_pos;
         self.lines = outer_lines;
         out.push(Block::Quote { children, span });
@@ -240,11 +262,22 @@ impl<'a> Parser<'a> {
     /// A `:::type` block. `pos` is on the opening line.
     fn fenced(&mut self, open: Line, colons: u32, name: Span, attrs: Span, out: &mut Vec<Block>) {
         self.pos += 1;
-        if self.depth_base + self.fences.len() >= MAX_DEPTH {
+        let name = self.text(name);
+        // Raw blocks never recurse, so only containers are limited by depth.
+        let container = !matches!(name, "code" | "math" | "table");
+        if container && self.depth_base + self.fences.len() >= MAX_DEPTH {
             self.error(Code::DM012, "Blocks are nested too deeply", open.span);
+            // Still read up to the matching closer, and keep the text as code,
+            // so nothing leaks into the surrounding blocks.
+            let (lines, span) = self.skip_nested(open, colons);
+            out.push(Block::Code {
+                lang: None,
+                file: None,
+                content: self.join(&lines),
+                span,
+            });
             return;
         }
-        let name = self.text(name);
         match name {
             "code" => {
                 let mut attrs = self.attributes(attrs, &["lang", "file"]);
@@ -333,6 +366,34 @@ impl<'a> Parser<'a> {
         (body, span)
     }
 
+    /// Read a block that is too deeply nested without recursing: lines up to
+    /// its closer, counting inner fences with the same number of colons.
+    fn skip_nested(&mut self, open: Line, colons: u32) -> (Vec<Span>, Span) {
+        let mut body = Vec::new();
+        let mut span = open.span;
+        let mut depth = 1usize;
+        while let Some(line) = self.peek() {
+            match line.kind {
+                LineKind::FenceClose { colons: found } if found == colons => {
+                    depth -= 1;
+                    if depth == 0 {
+                        self.pos += 1;
+                        return (body, span.merge(line.span));
+                    }
+                }
+                // A closer of an enclosing block: ours is missing.
+                LineKind::FenceClose { colons: found } if self.fences.contains(&found) => break,
+                LineKind::FenceOpen { colons: found, .. } if found == colons => depth += 1,
+                _ => {}
+            }
+            self.pos += 1;
+            span = span.merge(line.span);
+            body.push(line.span);
+        }
+        self.error(Code::DM010, "Unclosed block", open.span);
+        (body, span)
+    }
+
     fn join(&self, lines: &[Span]) -> String {
         let lines: Vec<&str> = lines.iter().map(|&s| self.text(s)).collect();
         lines.join("\n")
@@ -342,6 +403,8 @@ impl<'a> Parser<'a> {
     /// new group; otherwise there is exactly one group.
     fn container_body(&mut self, open: Line, colons: u32, split: bool) -> (Vec<Vec<Block>>, Span) {
         self.fences.push(colons);
+        // `+++` only splits when this is a columns block; restore on exit.
+        let outer_splitting = std::mem::replace(&mut self.splitting, split);
         let mut parts = vec![Vec::new()];
         let mut span = open.span;
         let mut closed = false;
@@ -369,6 +432,7 @@ impl<'a> Parser<'a> {
         }
 
         self.fences.pop();
+        self.splitting = outer_splitting;
         if !closed {
             self.error(Code::DM010, "Unclosed block", open.span);
         }
@@ -388,14 +452,12 @@ impl<'a> Parser<'a> {
             return found;
         };
         loop {
-            rest = rest.trim_start();
+            rest = rest.trim_start_matches(' ');
             if rest.is_empty() {
                 break;
             }
             // A key is letters, digits, "-" or "_", followed by `="`.
-            let key_len = rest
-                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
-                .unwrap_or(rest.len());
+            let key_len = rest.find(|c: char| !is_key_char(c)).unwrap_or(rest.len());
             let key = &rest[..key_len];
             let value = rest[key_len..]
                 .strip_prefix('=')
@@ -410,7 +472,7 @@ impl<'a> Parser<'a> {
             } else if found.insert(key.to_string(), value).is_some() {
                 self.error(Code::DM003, format!("Repeated attribute `{key}`"), span);
             }
-            if !tail.is_empty() && !tail.starts_with(char::is_whitespace) {
+            if !tail.is_empty() && !tail.starts_with(' ') {
                 self.error(Code::DM003, "Separate attributes with a space", span);
                 break;
             }
@@ -493,7 +555,8 @@ impl<'a> Parser<'a> {
             }
             let entry = text.split_once(':').and_then(|(key, value)| {
                 let key = key.trim();
-                if key.is_empty() {
+                // Same rule as attribute keys: letters, digits, "-" and "_".
+                if key.is_empty() || !key.chars().all(is_key_char) {
                     return None;
                 }
                 Some((key, meta_value(value.trim())?))
@@ -504,7 +567,11 @@ impl<'a> Parser<'a> {
                         self.error(Code::DM004, format!("Repeated key `{key}`"), line.span);
                     }
                 }
-                None => self.error(Code::DM004, "Invalid @meta line", line.span),
+                None => self.error(
+                    Code::DM004,
+                    "Invalid @meta line: expected `key: value`, with a key of letters, digits, - or _",
+                    line.span,
+                ),
             }
         }
         self.error(Code::DM010, "Unclosed @meta", open.span);
@@ -641,4 +708,9 @@ fn alignment_of(cell: &str) -> Alignment {
         (false, true) => Alignment::Right,
         (false, false) => Alignment::None,
     }
+}
+
+/// Characters allowed in attribute and `@meta` keys.
+fn is_key_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '-' || c == '_'
 }

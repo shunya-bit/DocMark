@@ -37,7 +37,7 @@ code { background: var(--code-bg); padding: 0.1em 0.35em; border-radius: 4px; fo
 .dm-code pre { margin: 0; padding: 0.9rem; overflow-x: auto; background: var(--code-bg); }
 .dm-code pre code { padding: 0; background: none; }
 .dm-math { margin: 1.25rem 0; padding: 0.9rem; overflow-x: auto; background: var(--code-bg); border-radius: 8px; }
-.dm-callout { margin: 1.25rem 0; padding: 0.75rem 1rem; border-left: 4px solid var(--c, #2f6fed); background: color-mix(in srgb, var(--c, #2f6fed) 10%, transparent); border-radius: 0 8px 8px 0; }
+.dm-callout { margin: 1.25rem 0; padding: 0.75rem 1rem; border-left: 4px solid var(--c, #2f6fed); background: var(--code-bg); background: color-mix(in srgb, var(--c, #2f6fed) 10%, transparent); border-radius: 0 8px 8px 0; }
 .dm-callout > :first-child { margin-top: 0; }
 .dm-callout > :last-child { margin-bottom: 0; }
 .dm-callout__title { font-weight: 700; }

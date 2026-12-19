@@ -275,3 +275,42 @@ fn real_program_prints_version_and_sets_exit_codes() {
     assert_eq!(program(&["check", "-"], UNCLOSED).status.code(), Some(1));
     assert_eq!(program(&["nonsense"], b"").status.code(), Some(2));
 }
+
+// ---------------------------------------------------------------------
+// Unreadable folders and files (needs Unix permissions)
+// ---------------------------------------------------------------------
+
+#[cfg(unix)]
+#[test]
+fn unreadable_entries_are_reported_and_fail_the_check() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TempDir::new("unreadable");
+    dir.write("good.dm", "# Fine\n");
+    let secret_file = dir.write("secret.dm", "# Hidden\n");
+    dir.write("locked/inside.dm", "# Inside\n");
+    let locked_dir = dir.path().join("locked");
+    let set_mode = |path: &str, mode: u32| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("set permissions");
+    };
+    set_mode(&secret_file, 0o000);
+    set_mode(locked_dir.to_str().expect("utf-8 path"), 0o000);
+
+    // Running as root ignores permissions; then there is nothing to test.
+    let enforced = fs::read_dir(&locked_dir).is_err() && fs::read(&secret_file).is_err();
+    let result = run(&["check", dir.path().to_str().expect("utf-8 path")], b"");
+
+    // Restore access first, so the folder can be cleaned up even if we fail.
+    set_mode(&secret_file, 0o644);
+    set_mode(locked_dir.to_str().expect("utf-8 path"), 0o755);
+    if !enforced {
+        return;
+    }
+
+    let (code, out, err) = result;
+    assert_eq!(code, EXIT_FAILURE, "an incomplete check must not pass");
+    assert!(err.contains("cannot read folder"), "{err}");
+    assert!(err.contains("secret.dm"), "{err}");
+    // The readable file was still checked.
+    assert!(out.contains("checked 2 file(s)"), "{out}");
+}

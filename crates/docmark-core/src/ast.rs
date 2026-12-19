@@ -160,8 +160,8 @@ pub enum CalloutKind {
 
 /// Formatting inside a line of text.
 ///
-/// `content` is required: serde cannot put a `type` tag directly inside
-/// a bare string or array, so the payload gets its own field.
+/// The payload sits in a separate `value` field, because serde cannot put a
+/// `type` tag directly inside a bare string or array.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum Inline {

@@ -4,6 +4,10 @@ All notable changes are listed here. DocMark is pre-1.0, so the syntax and the J
 
 ## Unreleased
 
+### Security
+- Links and images whose target starts with two slashes or backslashes (`//host`, `\\host`, `/\host`) are now
+  refused. They name another server, and on a page opened from a Windows file they can contact a network share.
+
 ### Added
 - Blockquotes (`> text`), which can hold any blocks and nest.
 - Images (`![alt](url)`), including images inside links; unsafe targets show the alt text.
@@ -21,6 +25,15 @@ All notable changes are listed here. DocMark is pre-1.0, so the syntax and the J
   Older JSON without `alignments` still loads.
 
 ### Fixed
+- A `+++` line no longer splits paragraphs outside `:::columns`.
+- Blocks and quotes nested past the depth limit no longer leak their contents into the blocks around them or lose
+  their text: raw blocks are unaffected by the limit, and deeper containers are kept as code with `DM012`.
+- Double-backtick code spans (``` ``a`b`` ```) work: a run of backticks closes with a run of the same length.
+- `docmark check` refuses files over 4 GiB before loading them, and reports folders or files it cannot read
+  (exit code 2) instead of silently skipping them.
+- A late `@meta` header is kept when there is no early one, as `docmark explain DM001` always said.
+- Attribute pairs must be separated by spaces (tabs were accepted); `@meta` keys follow the attribute key rule.
+- The callout background has a fallback for browsers without `color-mix()`.
 - `docmark check` accepts `.DM` and other capitalisations of the extension.
 - `docmark check - -` is now a usage error instead of silently reading nothing the second time.
 - `tests/Cargo.toml` no longer lists an unused dependency; generated `page.html` is ignored by git.

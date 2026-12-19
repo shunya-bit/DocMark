@@ -10,9 +10,12 @@ document    = { blank } , [ meta ] , { block | blank } ;
    * Only list items may be indented. Trailing whitespace is ignored. *)
 
 (* ---- Metadata ------------------------------------------------------- *)
+(* Keys and attribute keys: ASCII letters, digits, "-" and "_". *)
+key         = ( letter | digit | "-" | "_" ) , { letter | digit | "-" | "_" } ;
 meta        = "@meta" , { " " } , "{" , newline , { key , ":" , value , newline } , "}" , newline ;
 value       = string | number | "true" | "false" | "[" , [ string , { "," , string } ] , "]" ;
-(* Keys must be unique. Numbers must be finite (no inf or NaN).
+(* Keys must be unique. Numbers must be finite (no inf or NaN). A header that is
+   not first is reported (DM001) but still used when there is none at the top.
    A heading or fence before the closing "}" ends the block as unclosed (DM010). *)
 
 (* ---- Quoted strings (metadata values and attribute values) ----------
@@ -30,7 +33,7 @@ fenced      = fence , type , [ " " , attributes ] , newline , body , fence , new
 fence       = ":::" , { ":" } ;
 type        = "code" | "math" | "callout" | "table" | "columns" ;
 
-(* Attributes: pairs separated by spaces. Keys are letters, digits, "-" or "_".
+(* Attributes: pairs separated by spaces (not tabs). Keys are letters, digits, "-" or "_".
    Unknown keys, repeated keys and a missing space between pairs are errors (DM003). *)
 attributes  = "[" , [ pair , { " " , { " " } , pair } ] , "]" ;
 pair        = key , "=" , string ;
@@ -56,7 +59,8 @@ quote       = ">" , [ " " ] , text , newline , { ">" , [ " " ] , text , newline 
                 none. Without it, no column is aligned.
                 A table with no lines at all is reported as empty (DM050).
    columns    : blocks, with a line containing only "+++" between columns.
-                Outside a columns block, "+++" is ordinary text.
+                "+++" splits columns only when it sits directly inside a columns block;
+                everywhere else (paragraphs, quotes, callouts, ...) it is ordinary text.
 
    Recovery: if a code, math or table block is missing its closer and a
    closer of an ENCLOSING block appears first, the inner block ends there (DM010)
@@ -70,7 +74,9 @@ item        = ( "-" | "*" | digit , { digit } , "." ) , " " , text , newline ;
    A list item that starts 2 or more spaces deeper than the previous item starts
    a nested list. Switching between bullets and numbers
    at one level starts a new list. A blank line ends the list.
-   Nesting beyond 32 levels is reported (DM012) and the item becomes a sibling. *)
+   Nesting beyond 32 levels is reported (DM012) and the item becomes a sibling.
+   A block or quote nested beyond 32 levels is also reported (DM012); its text is
+   kept as code or a paragraph, and its closing line is still consumed. *)
 
 paragraph   = text , newline , { text , newline } ;
 
@@ -79,7 +85,10 @@ text        = { inline } ;
 inline      = bold | italic | code_span | link | image | escape | plain ;
 bold        = "**" , text , "**" ;
 italic      = "*" , text , "*" ;
-code_span   = "`" , chars , "`" ;               (* no formatting inside *)
+code_span   = run , chars , run ;                   (* no formatting inside *)
+(* A "run" is one or more backticks. The span ends at the next run with exactly the
+   same length, so ``a`b`` shows a`b. One space on each side is dropped when both are
+   present. A run with no partner is plain text. *)
 link        = "[" , text , "](" , url , ")" ;
 image       = "![" , text , "](" , url , ")" ;     (* alt text = text without formatting *)
 escape      = "\" , punctuation ;

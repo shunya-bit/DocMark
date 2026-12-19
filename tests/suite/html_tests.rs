@@ -151,6 +151,13 @@ fn unsafe_link_schemes_are_never_emitted() {
         "file:///etc/passwd",
         "ftp://example.com",
         ":x",
+        // Network-path references point at another server.
+        "//evil.com/x",
+        "\\\\evil.com\\share",
+        "/\\evil.com",
+        "\\/evil.com",
+        " //evil.com",
+        "/\t/evil.com",
     ];
     for url in bad {
         assert!(!is_safe_url(url), "should be blocked: {url:?}");
@@ -164,12 +171,15 @@ fn unsafe_link_schemes_are_never_emitted() {
         "../up.html",
         "page.html",
         "?q=1",
-        "//cdn.example.com/x",
+        "/a//b",
         "a/b:c",
     ];
     for url in good {
         assert!(is_safe_url(url), "should be allowed: {url:?}");
     }
+
+    // The same rule protects images.
+    assert_eq!(html("![x](//evil.com/a.png)\n"), "<p>x</p>\n");
 
     // In the renderer: label kept as text, no link.
     let out = html("[click](javascript:alert(1))\n");
@@ -216,6 +226,8 @@ const ALLOWED_TAGS: &[&str] = &[
     "strong",
     "em",
     "a",
+    "blockquote",
+    "img",
 ];
 
 /// Every `<` in the output must start one of our own tags. Because all

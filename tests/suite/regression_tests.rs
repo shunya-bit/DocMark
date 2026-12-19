@@ -229,3 +229,158 @@ fn parser_keeps_unsafe_schemes_so_the_renderer_must_filter_them() {
         Some("javascript:alert(1)")
     );
 }
+
+// ---------------------------------------------------------------------
+// Review round: bugs reported against the quote/image/list release.
+// ---------------------------------------------------------------------
+
+#[test]
+fn plus_plus_plus_is_plain_text_outside_columns() {
+    // It must not split a paragraph...
+    let (doc, problems) = parse("First line\n+++\nThird line\n");
+    assert!(problems.is_empty());
+    assert_eq!(doc.blocks.len(), 1);
+    let Block::Paragraph { inlines, .. } = &doc.blocks[0] else {
+        panic!("expected one paragraph");
+    };
+    assert_eq!(
+        inlines,
+        &[Inline::Text("First line\n+++\nThird line".into())]
+    );
+    // ...in a quote or a callout either, even when they sit inside columns.
+    assert_eq!(parse("> a\n> +++\n> b\n").0.blocks.len(), 1);
+    let source = "::::columns\n:::callout [type=\"tip\"]\na\n+++\nb\n:::\n+++\nsecond\n::::\n";
+    let (doc, problems) = parse(source);
+    assert!(problems.is_empty(), "{problems:?}");
+    let Block::Columns { columns, .. } = &doc.blocks[0] else {
+        panic!("expected columns");
+    };
+    assert_eq!(columns.len(), 2, "only the +++ directly in columns splits");
+    let Block::Callout { children, .. } = &columns[0][0] else {
+        panic!("expected a callout");
+    };
+    assert_eq!(children.len(), 1, "the +++ inside the callout is text");
+}
+
+#[test]
+fn plus_plus_plus_still_splits_real_columns() {
+    let (doc, _) = parse(":::columns\na\nb\n+++\nc\n:::\n");
+    let Block::Columns { columns, .. } = &doc.blocks[0] else {
+        panic!("expected columns");
+    };
+    assert_eq!(columns.len(), 2);
+}
+
+/// `depth` nested callouts around some inner source.
+fn nested(depth: usize, inner: &str) -> String {
+    ":::callout [type=\"tip\"]\n".repeat(depth) + inner + &":::\n".repeat(depth)
+}
+
+#[test]
+fn raw_blocks_past_the_depth_limit_do_not_leak() {
+    for kind in ["code", "math"] {
+        let source = nested(40, &format!(":::{kind}\n# not a heading\n:::\n"));
+        let (doc, problems) = parse(&source);
+        // Raw blocks never recurse, so the limit does not apply to them,
+        // and the structure stays balanced: no stray closers.
+        assert!(
+            !problems.iter().any(|p| p.code == Code::DM011),
+            "{kind}: {problems:?}"
+        );
+        assert!(
+            !format!("{doc:?}").contains("Heading"),
+            "{kind}: leaked as a heading"
+        );
+    }
+}
+
+#[test]
+fn containers_past_the_depth_limit_keep_their_text_and_stay_balanced() {
+    let source = nested(40, "# inside\n") + "# after\n";
+    let (doc, problems) = parse(&source);
+    assert!(problems.iter().any(|p| p.code == Code::DM012));
+    assert!(
+        !problems.iter().any(|p| p.code == Code::DM011),
+        "{problems:?}"
+    );
+    // The text is kept, and the heading after everything is still top level.
+    assert!(format!("{doc:?}").contains("# inside"));
+    assert!(matches!(doc.blocks.last(), Some(Block::Heading { .. })));
+    // A code block inside an over-deep callout stays text, not a heading.
+    let source = nested(40, ":::code\n# raw\n:::\n");
+    assert!(!format!("{:?}", parse(&source).0).contains("Heading"));
+}
+
+#[test]
+fn quotes_past_the_depth_limit_keep_their_text() {
+    let source = "> ".repeat(40) + "important text\n";
+    let (doc, problems) = parse(&source);
+    assert!(problems.iter().any(|p| p.code == Code::DM012));
+    assert!(format!("{doc:?}").contains("important text"));
+}
+
+#[test]
+fn a_late_meta_header_is_kept_when_there_is_no_early_one() {
+    let (doc, problems) = parse("# H\n\n@meta {\ntitle: \"late\"\n}\n");
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].code, Code::DM001);
+    let meta = doc.meta.expect("the late header is still used");
+    assert_eq!(meta.entries["title"], MetaValue::String("late".into()));
+    // A proper header at the top wins over a late one.
+    let (doc, _) = parse("@meta {\ntitle: \"first\"\n}\n\n@meta {\ntitle: \"second\"\n}\n");
+    assert_eq!(
+        doc.meta.expect("meta").entries["title"],
+        MetaValue::String("first".into())
+    );
+}
+
+#[test]
+fn attribute_pairs_need_spaces_not_tabs() {
+    assert!(codes(":::code [lang=\"a\"\tfile=\"b\"]\n:::\n").contains(&Code::DM003));
+    assert!(codes(":::code [\tlang=\"a\"]\n:::\n").contains(&Code::DM003));
+    assert!(codes(":::code [lang=\"a\"   file=\"b\"]\n:::\n").is_empty());
+}
+
+#[test]
+fn meta_keys_follow_the_attribute_key_rule() {
+    for bad in ["foo bar: \"x\"", "a.b: \"x\"", "é: \"x\"", "a:b: \"x\""] {
+        let source = format!("@meta {{\n{bad}\n}}\n");
+        assert_eq!(codes(&source), [Code::DM004], "{bad}");
+    }
+    assert!(codes("@meta {\nok-key_1: \"x\"\n}\n").is_empty());
+}
+
+#[test]
+fn backtick_runs_work_like_commonmark() {
+    let code = |s: &str| parse_inlines(s);
+    // Double backticks can hold a single one.
+    assert_eq!(code("``a`b``"), [Inline::Code("a`b".into())]);
+    // One space of padding on each side is dropped.
+    assert_eq!(code("`` `x` ``"), [Inline::Code("`x`".into())]);
+    // A run only closes with a run of the same length.
+    assert_eq!(code("```a``b```"), [Inline::Code("a``b".into())]);
+    // No partner: the whole run is text, and later spans still work.
+    // (Here the lone backticks pair up with each other, as in CommonMark.)
+    assert_eq!(
+        code("`` a ` b `c`"),
+        [
+            Inline::Text("`` a ".into()),
+            Inline::Code("b".into()),
+            Inline::Text("c`".into())
+        ]
+    );
+    assert_eq!(code("``"), [Inline::Text("``".into())]);
+    assert_eq!(code("`a` and `b`").len(), 3);
+}
+
+#[test]
+fn many_different_backtick_runs_stay_fast() {
+    // Runs of length 1, 2, 3, ... with no partners: must not rescan the text.
+    let text: String = (1..1_500).map(|n| "`".repeat(n) + " ").collect();
+    let started = std::time::Instant::now();
+    let _ = parse_inlines(&text);
+    assert!(
+        started.elapsed().as_secs() < 5,
+        "backtick scanning is too slow"
+    );
+}

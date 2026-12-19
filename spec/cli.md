@@ -44,7 +44,7 @@ The codes are listed in [errors.md](errors.md).
 |------|---------|
 | 0 | Success |
 | 1 | Problems found in the documents (errors; warnings too with `--deny-warnings`) |
-| 2 | Wrong command line, or a file could not be read (missing, not UTF-8, over 4 GiB) |
+| 2 | Wrong command line, or something could not be read: a missing file, text that is not UTF-8, a file over 4 GiB (refused before it is loaded), or a folder or file that `check` could not open. `check` reports each one on standard error, still checks everything else, and then exits with 2 so an incomplete check never looks like a pass |
 
 ## Examples
 

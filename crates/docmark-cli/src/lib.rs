@@ -43,10 +43,11 @@ Folders are searched for .dm files (hidden folders, `target` and
 EXIT CODES:
     0  success
     1  problems were found in the documents (errors; warnings with --deny-warnings)
-    2  wrong command line, or a file could not be read
+    2  wrong command line, or a file or folder could not be read
 ";
 
 /// Why a command stopped early.
+#[derive(Debug)]
 pub(crate) enum CliError {
     /// The command line is wrong. Shown with a hint, exit code 2.
     Usage(String),
@@ -72,7 +73,7 @@ pub fn run(args: &[String], stdin: &mut dyn Read, out: &mut dyn Write, err: &mut
     };
 
     let result = match command.as_str() {
-        "check" => commands::check(rest, stdin, out),
+        "check" => commands::check(rest, stdin, out, err),
         "html" => commands::html(rest, stdin, out, err),
         "ast" => commands::ast(rest, stdin, out, err),
         "explain" => commands::explain(rest, out),

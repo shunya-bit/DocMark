@@ -1,6 +1,6 @@
 //! The commands: `check`, `html`, `ast` and `explain`.
 
-use crate::{CliError, EXIT_OK, EXIT_PROBLEMS};
+use crate::{CliError, EXIT_FAILURE, EXIT_OK, EXIT_PROBLEMS};
 use docmark_core::{check as check_source, render_html_with, Code, Diagnostic, HtmlOptions};
 use docmark_core::{LineIndex, Severity};
 use std::fs;
@@ -81,23 +81,44 @@ fn display(path: &str) -> &str {
     }
 }
 
+/// The largest source the core accepts: its spans are 32-bit.
+const MAX_SOURCE: u64 = u32::MAX as u64;
+
 /// Read a whole file (or standard input) as UTF-8 text.
 fn read_source(path: &str, stdin: &mut dyn Read) -> Result<String, CliError> {
-    let bytes = if path == "-" {
-        let mut bytes = Vec::new();
-        stdin
+    read_limited(path, stdin, MAX_SOURCE)
+}
+
+/// Like [`read_source`], with the size limit as a parameter. The limit is
+/// checked before the data is loaded, so a huge file is refused without
+/// filling the computer's memory.
+fn read_limited(path: &str, stdin: &mut dyn Read, limit: u64) -> Result<String, CliError> {
+    let too_large = || {
+        CliError::Failure(format!(
+            "{}: file is too large (the limit is {limit} bytes)",
+            display(path)
+        ))
+    };
+    let mut bytes = Vec::new();
+    if path == "-" {
+        // Read at most one byte past the limit, which is enough to notice.
+        Read::take(&mut *stdin, limit + 1)
             .read_to_end(&mut bytes)
             .map_err(|e| CliError::Failure(format!("cannot read standard input: {e}")))?;
-        bytes
     } else {
-        fs::read(path).map_err(|e| CliError::Failure(format!("cannot read {path}: {e}")))?
-    };
-    // The core refuses sources over 4 GiB, so stop here with a clear message.
-    if u32::try_from(bytes.len()).is_err() {
-        return Err(CliError::Failure(format!(
-            "{}: file is larger than 4 GiB",
-            display(path)
-        )));
+        let cannot = |e: io::Error| CliError::Failure(format!("cannot read {path}: {e}"));
+        if fs::metadata(path).map_err(cannot)?.len() > limit {
+            return Err(too_large());
+        }
+        // `take` as well: the file could grow between the check and the read.
+        fs::File::open(path)
+            .map_err(cannot)?
+            .take(limit + 1)
+            .read_to_end(&mut bytes)
+            .map_err(cannot)?;
+    }
+    if bytes.len() as u64 > limit {
+        return Err(too_large());
     }
     String::from_utf8(bytes)
         .map_err(|_| CliError::Failure(format!("{}: not valid UTF-8 text", display(path))))
@@ -124,7 +145,9 @@ fn report(
 }
 
 /// Expand files and folders into a list of files, folders in sorted order.
-fn collect_files(paths: &[String]) -> Result<Vec<String>, CliError> {
+/// Anything that cannot be read is described in `unreadable` instead of
+/// being skipped silently.
+fn collect_files(paths: &[String], unreadable: &mut Vec<String>) -> Result<Vec<String>, CliError> {
     let mut files = Vec::new();
     for path in paths {
         if path == "-" {
@@ -133,7 +156,7 @@ fn collect_files(paths: &[String]) -> Result<Vec<String>, CliError> {
         }
         let meta = fs::metadata(path).map_err(|e| CliError::Failure(format!("{path}: {e}")))?;
         if meta.is_dir() {
-            walk(Path::new(path), &mut files)?;
+            walk(Path::new(path), &mut files, unreadable);
         } else {
             // A file named on purpose is checked whatever its extension.
             files.push(path.clone());
@@ -144,22 +167,35 @@ fn collect_files(paths: &[String]) -> Result<Vec<String>, CliError> {
 
 /// Add every `.dm` file below `dir`. Symbolic links are not followed, so
 /// a link loop cannot cause endless searching.
-fn walk(dir: &Path, files: &mut Vec<String>) -> Result<(), CliError> {
-    let read = |e: io::Error| CliError::Failure(format!("{}: {e}", dir.display()));
-    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
-        .map_err(read)?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .collect();
+fn walk(dir: &Path, files: &mut Vec<String>, unreadable: &mut Vec<String>) {
+    let listing = match fs::read_dir(dir) {
+        Ok(listing) => listing,
+        Err(e) => {
+            unreadable.push(format!("cannot read folder {}: {e}", dir.display()));
+            return;
+        }
+    };
+    let mut entries: Vec<PathBuf> = Vec::new();
+    for entry in listing {
+        match entry {
+            Ok(entry) => entries.push(entry.path()),
+            Err(e) => unreadable.push(format!("cannot read an entry of {}: {e}", dir.display())),
+        }
+    }
     entries.sort();
     for path in entries {
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
         let name = name.unwrap_or_default();
-        let kind = fs::symlink_metadata(&path).map(|m| m.file_type());
-        let Ok(kind) = kind else { continue };
+        let kind = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta.file_type(),
+            Err(e) => {
+                unreadable.push(format!("cannot read {}: {e}", path.display()));
+                continue;
+            }
+        };
         if kind.is_dir() {
             if !name.starts_with('.') && name != "target" && name != "node_modules" {
-                walk(&path, files)?;
+                walk(&path, files, unreadable);
             }
         } else if kind.is_file()
             && path
@@ -169,7 +205,6 @@ fn walk(dir: &Path, files: &mut Vec<String>) -> Result<(), CliError> {
             files.push(path.to_string_lossy().into_owned());
         }
     }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------
@@ -177,7 +212,12 @@ fn walk(dir: &Path, files: &mut Vec<String>) -> Result<(), CliError> {
 // ---------------------------------------------------------------------
 
 /// `docmark check <path>...`
-pub fn check(args: &[String], stdin: &mut dyn Read, out: &mut dyn Write) -> Result<u8, CliError> {
+pub fn check(
+    args: &[String],
+    stdin: &mut dyn Read,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<u8, CliError> {
     let args = parse_args(args, &["--deny-warnings"], false)?;
     if args.paths.is_empty() {
         return Err(CliError::Usage(
@@ -190,14 +230,27 @@ pub fn check(args: &[String], stdin: &mut dyn Read, out: &mut dyn Write) -> Resu
             "standard input (-) can only be given once".into(),
         ));
     }
-    let files = collect_files(&args.paths)?;
+    let mut unreadable = Vec::new();
+    let files = collect_files(&args.paths, &mut unreadable)?;
+    for message in &unreadable {
+        writeln!(err, "error: {message}")?;
+    }
     if files.is_empty() {
         return Err(CliError::Failure("no .dm files found".into()));
     }
 
     let (mut errors, mut warnings) = (0, 0);
     for path in &files {
-        let source = read_source(path, stdin)?;
+        let source = match read_source(path, stdin) {
+            Ok(source) => source,
+            // Report it, keep checking the others, and fail at the end.
+            Err(CliError::Failure(message)) => {
+                writeln!(err, "error: {message}")?;
+                unreadable.push(message);
+                continue;
+            }
+            Err(other) => return Err(other),
+        };
         let (_, problems) = check_source(&source);
         let (e, w) = report(out, display(path), &source, &problems)?;
         errors += e;
@@ -209,6 +262,10 @@ pub fn check(args: &[String], stdin: &mut dyn Read, out: &mut dyn Write) -> Resu
         "checked {} file(s): {errors} error(s), {warnings} warning(s)",
         files.len()
     )?;
+    // Something that could not be read means the check is incomplete: exit 2.
+    if !unreadable.is_empty() {
+        return Ok(EXIT_FAILURE);
+    }
     let failed = errors > 0 || (args.has("--deny-warnings") && warnings > 0);
     Ok(if failed { EXIT_PROBLEMS } else { EXIT_OK })
 }
@@ -289,4 +346,33 @@ pub fn explain(args: &[String], out: &mut dyn Write) -> Result<u8, CliError> {
         _ => return Err(CliError::Usage("`explain` takes at most one code".into())),
     }
     Ok(EXIT_OK)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Unit tests for private helpers; everything else is tested in `tests/`.
+    use super::*;
+
+    #[test]
+    fn size_limit_is_checked_for_standard_input() {
+        let mut ok: &[u8] = b"12345";
+        assert_eq!(read_limited("-", &mut ok, 5).unwrap(), "12345");
+        let mut big: &[u8] = b"123456";
+        assert!(matches!(
+            read_limited("-", &mut big, 5),
+            Err(CliError::Failure(m)) if m.contains("too large")
+        ));
+    }
+
+    #[test]
+    fn size_limit_is_checked_for_files_before_reading() {
+        let path = std::env::temp_dir().join(format!("docmark-limit-{}.dm", std::process::id()));
+        fs::write(&path, "123456").expect("write file");
+        let name = path.to_string_lossy().into_owned();
+        let mut none: &[u8] = b"";
+        assert!(read_limited(&name, &mut none, 6).is_ok());
+        let refused = read_limited(&name, &mut none, 5);
+        let _ = fs::remove_file(&path);
+        assert!(matches!(refused, Err(CliError::Failure(m)) if m.contains("too large")));
+    }
 }

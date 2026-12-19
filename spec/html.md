@@ -41,6 +41,8 @@ A page has `<!DOCTYPE html>`, `<html lang>`, UTF-8 charset, a viewport tag, the 
    become `<a>`. Control characters and whitespace are ignored when looking for the scheme, because
    browsers ignore them too. Anything else (`javascript:`, `data:`, `vbscript:`, `file:`, ...) is shown as
    plain label text (images: their alt text), and the validator reports warning `DM040`.
+   A target starting with two slashes or backslashes (`//host`, `\\host`, `/\host`) is refused as well: it
+   names another server, and in a page opened from a Windows file it can make the computer contact a share.
 3. **Code language** becomes a class name, so only letters, digits and `-_+#` are kept.
 4. **Page language** is used only if it matches the pattern above.
 5. `--cols` is a number produced by the renderer, never text from the document. Alignment uses fixed class names.

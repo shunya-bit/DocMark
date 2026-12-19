@@ -5,6 +5,7 @@
 //! A marker that never closes is plain text, so this can never fail.
 
 use crate::ast::Inline;
+use std::collections::HashMap;
 
 /// Limit on open markers. It keeps the tree shallow and parsing fast.
 const MAX_OPEN: usize = 16;
@@ -47,6 +48,8 @@ pub fn parse_inlines(text: &str) -> Vec<Inline> {
         out: Vec::new(),
     }];
     let mut pos = 0;
+    // Where the backtick runs are, found once and only if needed.
+    let mut runs: Option<HashMap<usize, Vec<usize>>> = None;
 
     while let Some(c) = text[pos..].chars().next() {
         let rest = &text[pos..];
@@ -63,16 +66,26 @@ pub fn parse_inlines(text: &str) -> Vec<Inline> {
                 }
             },
             // Code wins over everything: nothing inside it is formatted.
-            '`' => match rest[1..].find('`') {
-                Some(len) if len > 0 => {
-                    push(&mut stack, Inline::Code(rest[1..=len].to_string()));
-                    pos += len + 2;
+            // A run of N backticks is closed by the next run of exactly N,
+            // so ``a`b`` can contain a single backtick.
+            '`' => {
+                let run = rest.bytes().take_while(|&b| b == b'`').count();
+                let runs = runs.get_or_insert_with(|| backtick_runs(text));
+                match closing_run(runs, pos + run, run) {
+                    Some(close) => {
+                        push(
+                            &mut stack,
+                            Inline::Code(code_content(&text[pos + run..close])),
+                        );
+                        pos = close + run;
+                    }
+                    None => {
+                        // No partner: the whole run is plain text.
+                        push_text(&mut stack, &rest[..run]);
+                        pos += run;
+                    }
                 }
-                _ => {
-                    push_text(&mut stack, "`");
-                    pos += 1;
-                }
-            },
+            }
             '*' => pos += star(&mut stack, text, pos),
             '[' => {
                 open(&mut stack, Marker::Link);
@@ -96,6 +109,45 @@ pub fn parse_inlines(text: &str) -> Vec<Inline> {
         flatten(&mut stack, top);
     }
     stack.pop().map(|f| f.out).unwrap_or_default()
+}
+
+/// Start offsets of every run of backticks, grouped by run length.
+fn backtick_runs(text: &str) -> HashMap<usize, Vec<usize>> {
+    let bytes = text.as_bytes();
+    let mut runs: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'`' {
+            let start = i;
+            while i < bytes.len() && bytes[i] == b'`' {
+                i += 1;
+            }
+            runs.entry(i - start).or_default().push(start);
+        } else {
+            i += 1;
+        }
+    }
+    runs
+}
+
+/// Start of the first run of exactly `len` backticks at or after `from`.
+fn closing_run(runs: &HashMap<usize, Vec<usize>>, from: usize, len: usize) -> Option<usize> {
+    let starts = runs.get(&len)?;
+    starts.get(starts.partition_point(|&s| s < from)).copied()
+}
+
+/// The text of a code span. One space on each side is dropped when both are
+/// there (so `` ` `a` ` `` can show a leading backtick), unless it is all spaces.
+fn code_content(raw: &str) -> String {
+    let padded = raw.len() >= 2
+        && raw.starts_with(' ')
+        && raw.ends_with(' ')
+        && raw.chars().any(|c| c != ' ');
+    if padded {
+        raw[1..raw.len() - 1].to_string()
+    } else {
+        raw.to_string()
+    }
 }
 
 /// Handle `*` or `**`. Returns the number of bytes used.

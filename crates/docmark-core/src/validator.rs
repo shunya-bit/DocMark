@@ -100,8 +100,12 @@ fn blocked(found: &mut Vec<Diagnostic>, what: &str, url: &str, span: Span) {
     if !is_safe_url(url) {
         // Keep the message short even for a huge URL.
         let shown: String = url.chars().take(40).collect();
-        let message =
-            format!("Blocked {what} target `{shown}`: it will not be rendered as a {what}");
+        let noun = if what == "image" {
+            "an image"
+        } else {
+            "a link"
+        };
+        let message = format!("Blocked {what} target `{shown}`: it will not be rendered as {noun}");
         found.push(Diagnostic::warning(Code::DM040, message, span));
     }
 }

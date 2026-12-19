@@ -45,7 +45,9 @@ CI runs exactly these on Linux, Windows and macOS, plus a WebAssembly build chec
    comments (the compiler enforces this).
 3. **Security first.** Anything that writes to HTML must escape text and attribute values, and every URL must pass
    `is_safe_url`. Add a case to the hostile-input tests in `tests/suite/html_tests.rs`.
-4. **No panics, no endless loops.** The parser must accept any UTF-8 text. `tests/suite/robustness_tests.rs` feeds it
+4. **Tests for private helpers** may sit in a `#[cfg(test)]` module beside the code (the CLI's size-limit check
+   does); everything else is tested from `tests/`.
+5. **No panics, no endless loops.** The parser must accept any UTF-8 text. `tests/suite/robustness_tests.rs` feeds it
    thousands of random documents; new syntax should appear in `PIECES` in `tests/lib.rs`.
 
 ## Recipes

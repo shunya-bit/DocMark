@@ -90,7 +90,8 @@ impl Code {
         match self {
             Code::DM001 => {
                 r#"The @meta header must come before any other content. Blank lines before it are fine.
-DocMark still reads the header, but it reports this so the file stays predictable.
+DocMark still reads it (the first late header is used when there is none at the
+top), but reports this so the file stays predictable.
 Fix: move the whole @meta { ... } block to the top of the file."#
             }
             Code::DM002 => {
@@ -145,8 +146,9 @@ Fix: add or correct the type attribute."#
             Code::DM040 => {
                 r#"A link or image target uses a scheme DocMark never renders, such as javascript:
 or data:. Only http, https, mailto and targets without a scheme (#id, /path,
-page.html) are allowed. A blocked link is shown as its label text; a blocked
-image is shown as its alt text.
+page.html) are allowed. A target starting with // or \\ points at another server
+and is blocked too. A blocked link is shown as its label text; a blocked image is
+shown as its alt text.
 Fix: use an allowed URL."#
             }
             Code::DM050 => {

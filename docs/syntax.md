@@ -34,7 +34,8 @@ draft: false
 
 * Each line is `key: value`. Values are `"strings"`, numbers, `true`, `false` or lists of strings.
 * Inside a string, `\"` is a quote and `\\` is a backslash.
-* A key may appear only once. Numbers must be finite.
+* A key uses letters, digits, `-` and `_` (like block attributes), and may appear only once. Numbers must be finite.
+* The header should come first. A late one is reported (`DM001`) but still used if there is no header at the top.
 * Spacing before the brace does not matter (`@meta{` works). The word is lowercase only.
 * In a standalone HTML page, `title` becomes the page title and `lang` the page language.
 
@@ -62,6 +63,7 @@ tree and shown as ordinary spaces in HTML. There is no hard line break.
 | `**bold**` | **bold** |
 | `*italic*` | *italic* |
 | `` `code` `` | `code` (nothing inside is formatted) |
+| ``` ``a`b`` ``` | `a`b` (a run of backticks is closed by a run of the same length) |
 | `[label](https://example.com)` | a link |
 | `![description](picture.png)` | an image |
 | `\*` | a literal `*` (any punctuation mark can be escaped with `\`) |
@@ -76,6 +78,9 @@ tree and shown as ordinary spaces in HTML. There is no hard line break.
 * **Safe targets only.** Links and images are produced only for `http`, `https` and `mailto` addresses and for
   targets with no scheme (`#id`, `/path`, `page.html`, `?q=1`). Anything else, such as `javascript:` or `data:`, is
   shown as plain text (the label, or the image description) and gives warning `DM040`.
+* **No other servers by accident.** A target that starts with two slashes (`//host/x`) or backslashes (`\\host`)
+  is blocked too: browsers read it as another server, and on a page opened from a Windows file it can make the
+  computer contact a network share. Write a full `https://` address instead.
 
 ## Lists
 
@@ -124,6 +129,7 @@ fn main() {
 ````
 
 * `lang` adds a class for syntax highlighters. `file` shows a caption. Both are optional.
+* Attributes are written `key="value"` and separated by spaces (not tabs).
 * The content is raw: nothing inside is interpreted, not even `#` or `**`.
 * To show a line that is just `:::` inside, use a longer fence: `::::code` ... `::::`.
 
@@ -174,8 +180,9 @@ Right column, with a [link](#top)
 ::::
 ```
 
-A line containing only `+++` starts a new column. Any number of columns is allowed. Outside a `columns` block,
-`+++` is ordinary text.
+A line containing only `+++` starts a new column. Any number of columns is allowed. The line only has this meaning
+directly inside a `columns` block: everywhere else (in a paragraph, a quote, a callout inside a column, ...) `+++`
+is ordinary text.
 
 ## Nesting blocks
 
@@ -205,6 +212,8 @@ The full list is in [`spec/errors.md`](../spec/errors.md).
 * The document is always produced, even with errors, so one mistake never hides the rest.
 * An unclosed `code`, `math` or `table` block inside a container ends where the container closes, so the damage
   stays local.
+* Blocks nested more than 32 levels deep report `DM012`; their text is kept, so nothing is lost or leaks into the
+  blocks around them.
 * Unknown block types suggest a close match: ``Unknown block type `Code`; did you mean `code`?``
 
 ## Coming from Markdown
