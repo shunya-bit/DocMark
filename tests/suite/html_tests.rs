@@ -228,6 +228,9 @@ const ALLOWED_TAGS: &[&str] = &[
     "a",
     "blockquote",
     "img",
+    "hr",
+    "del",
+    "input",
 ];
 
 /// Every `<` in the output must start one of our own tags. Because all

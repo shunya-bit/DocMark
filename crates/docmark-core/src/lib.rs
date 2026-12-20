@@ -16,7 +16,7 @@ pub mod url;
 pub mod validator;
 
 // Re-export the common types so users can write `docmark_core::Document`.
-pub use ast::{Alignment, Block, CalloutKind, Document, Inline, MetaBlock, MetaValue};
+pub use ast::{Alignment, Block, CalloutKind, Document, Inline, ListItem, MetaBlock, MetaValue};
 pub use diagnostic::{Code, Diagnostic, Severity};
 pub use html::{render_html, render_html_with, HtmlOptions};
 pub use inline::parse_inlines;

@@ -218,7 +218,7 @@ fn ast_prints_json() {
     assert_eq!(out.lines().count(), 1, "compact output is one line");
     let json: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
     assert_eq!(json["blocks"][0]["type"], "heading");
-    assert_eq!(json["blocks"][0]["inlines"][0]["value"], "Hi");
+    assert_eq!(json["blocks"][0]["inlines"][0]["text"], "Hi");
 
     let (_, pretty, _) = run(&["ast", "-"], b"# Hi\n");
     assert!(pretty.lines().count() > 5, "pretty output has many lines");
@@ -313,4 +313,32 @@ fn unreadable_entries_are_reported_and_fail_the_check() {
     assert!(err.contains("secret.dm"), "{err}");
     // The readable file was still checked.
     assert!(out.contains("checked 2 file(s)"), "{out}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_with_only_unreadable_entries_gives_one_clear_message() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TempDir::new("only-unreadable");
+    dir.write("locked/inside.dm", "# Inside\n");
+    let locked = dir.path().join("locked");
+    let locked_name = locked.to_str().expect("utf-8 path").to_string();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("set permissions");
+
+    // Running as root ignores permissions; then there is nothing to test.
+    let enforced = fs::read_dir(&locked).is_err();
+    let result = run(&["check", dir.path().to_str().expect("utf-8 path")], b"");
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("restore permissions");
+    if !enforced {
+        return;
+    }
+
+    let (code, out, err) = result;
+    assert_eq!(code, EXIT_FAILURE);
+    assert!(err.contains("cannot read folder"), "{err}");
+    assert!(err.contains(&locked_name), "{err}");
+    // The folder problem is the whole story: no second, misleading message.
+    assert!(!err.contains("no .dm files found"), "{err}");
+    assert!(out.is_empty(), "{out}");
 }

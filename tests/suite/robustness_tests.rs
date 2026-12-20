@@ -6,11 +6,13 @@
 //!   1. No panic, and the run finishes (so parsing always makes progress).
 //!   2. The same input always gives the same output.
 //!   3. Every span lies inside the file and on a character boundary.
+//!   4. The source under each inline node looks like it (a link starts
+//!      with `[` and ends with `)`, and so on).
 //!
 //! A failure prints the exact input so it can be replayed.
 
 use docmark_core::check;
-use docmark_tests::{all_spans, random_source, Rng};
+use docmark_tests::{all_spans, check_inline_markers, random_source, Rng};
 
 #[test]
 fn random_documents_never_break_the_rules() {
@@ -25,6 +27,11 @@ fn random_documents_never_break_the_rules() {
             doc == doc2 && problems == problems2,
             "round {round}: not deterministic for {source:?}"
         );
+
+        // Rule 4: the text under each inline node looks like the node.
+        if let Err(message) = check_inline_markers(&source, &doc) {
+            panic!("round {round}: {message} in {source:?}");
+        }
 
         // Rule 3: spans are valid.
         for span in all_spans(&doc, &problems) {

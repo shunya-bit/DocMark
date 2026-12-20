@@ -27,6 +27,9 @@ body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.65 syste
 .dm-document { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
 h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 2rem 0 0.75rem; }
 a { color: #2f6fed; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 2rem 0; }
+.dm-task { list-style: none; margin-left: -1.25rem; }
+.dm-task input { margin-right: 0.5rem; }
 img { max-width: 100%; height: auto; }
 blockquote { margin: 1.25rem 0; padding: 0.1rem 1rem; border-left: 4px solid var(--line); color: var(--muted); }
 blockquote > :first-child { margin-top: 0.5rem; }
@@ -240,8 +243,18 @@ fn block(out: &mut String, item: &Block) {
             let tag = if *ordered { "ol" } else { "ul" };
             out.push_str(&format!("<{tag}>\n"));
             for item in items {
-                out.push_str("<li>");
-                for (index, part) in item.iter().enumerate() {
+                match item.checked {
+                    // A task item: a read-only checkbox in front of the text.
+                    Some(done) => {
+                        out.push_str("<li class=\"dm-task\"><input type=\"checkbox\" disabled");
+                        if done {
+                            out.push_str(" checked");
+                        }
+                        out.push_str("> ");
+                    }
+                    None => out.push_str("<li>"),
+                }
+                for (index, part) in item.children.iter().enumerate() {
                     match part {
                         // Tight list: the item's own text has no <p> wrapper.
                         Block::Paragraph { inlines, .. } if index == 0 => {
@@ -257,6 +270,7 @@ fn block(out: &mut String, item: &Block) {
             }
             out.push_str(&format!("</{tag}>\n"));
         }
+        Block::Rule { .. } => out.push_str("<hr>\n"),
     }
 }
 
@@ -288,23 +302,16 @@ fn inline_list(out: &mut String, items: &[Inline]) {
 
 fn inline(out: &mut String, item: &Inline) {
     match item {
-        Inline::Text(text) => escape_into(out, text),
-        Inline::Bold(inner) => {
-            out.push_str("<strong>");
-            inline_list(out, inner);
-            out.push_str("</strong>");
-        }
-        Inline::Italic(inner) => {
-            out.push_str("<em>");
-            inline_list(out, inner);
-            out.push_str("</em>");
-        }
-        Inline::Code(text) => {
+        Inline::Text { text, .. } => escape_into(out, text),
+        Inline::Bold { children, .. } => wrap(out, "strong", children),
+        Inline::Italic { children, .. } => wrap(out, "em", children),
+        Inline::Strike { children, .. } => wrap(out, "del", children),
+        Inline::Code { text, .. } => {
             out.push_str("<code>");
             escape_into(out, text);
             out.push_str("</code>");
         }
-        Inline::Image { alt, url } => {
+        Inline::Image { alt, url, .. } => {
             if is_safe_url(url) {
                 out.push_str("<img src=\"");
                 escape_into(out, url);
@@ -316,7 +323,7 @@ fn inline(out: &mut String, item: &Inline) {
                 escape_into(out, alt);
             }
         }
-        Inline::Link { label, url } => {
+        Inline::Link { label, url, .. } => {
             if is_safe_url(url) {
                 out.push_str("<a href=\"");
                 escape_into(out, url);
@@ -329,4 +336,11 @@ fn inline(out: &mut String, item: &Inline) {
             }
         }
     }
+}
+
+/// `<tag>` + the children + `</tag>`, for tags with no attributes.
+fn wrap(out: &mut String, tag: &str, children: &[Inline]) {
+    out.push_str(&format!("<{tag}>"));
+    inline_list(out, children);
+    out.push_str(&format!("</{tag}>"));
 }

@@ -123,11 +123,29 @@ pub enum Block {
     List {
         /// `true` for `1.` items, `false` for `-` and `*` items.
         ordered: bool,
-        /// Each item holds blocks: its text first, then any nested lists.
-        items: Vec<Vec<Block>>,
+        /// The items, in order.
+        items: Vec<ListItem>,
         /// Position of the whole list.
         span: Span,
     },
+    /// `---` or `***` on a line of its own: a thematic break.
+    Rule {
+        /// Position of the line.
+        span: Span,
+    },
+}
+
+/// One item of a list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ListItem {
+    /// For task items: `Some(false)` for `- [ ]`, `Some(true)` for `- [x]`.
+    /// `None` for ordinary items.
+    #[serde(default)]
+    pub checked: Option<bool>,
+    /// The item's blocks: its text first, then any nested lists.
+    pub children: Vec<Block>,
+    /// Position of the item, including its continuation lines and nested lists.
+    pub span: Span,
 }
 
 /// How a table column is aligned.
@@ -158,27 +176,55 @@ pub enum CalloutKind {
     Danger,
 }
 
-/// Formatting inside a line of text.
-///
-/// The payload sits in a separate `value` field, because serde cannot put a
-/// `type` tag directly inside a bare string or array.
+/// Formatting inside a line of text. Every node knows exactly where it
+/// sits in the source, so a warning can point at one link instead of a
+/// whole paragraph.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum Inline {
     /// Plain text.
-    Text(String),
+    Text {
+        /// The text, after escapes such as `\*` are resolved.
+        text: String,
+        /// The source bytes it came from.
+        span: Span,
+    },
     /// `**bold**`
-    Bold(Vec<Inline>),
+    Bold {
+        /// The formatted content.
+        children: Vec<Inline>,
+        /// From the opening `**` to the closing `**`.
+        span: Span,
+    },
     /// `*italic*`
-    Italic(Vec<Inline>),
+    Italic {
+        /// The formatted content.
+        children: Vec<Inline>,
+        /// From the opening `*` to the closing `*`.
+        span: Span,
+    },
+    /// `~~strikethrough~~`
+    Strike {
+        /// The formatted content.
+        children: Vec<Inline>,
+        /// From the opening `~~` to the closing `~~`.
+        span: Span,
+    },
     /// `` `code` ``
-    Code(String),
+    Code {
+        /// The code, without the backticks.
+        text: String,
+        /// Including the backticks.
+        span: Span,
+    },
     /// `[label](url)`. The renderer must refuse unsafe URL schemes.
     Link {
         /// The clickable text.
         label: Vec<Inline>,
         /// The target, exactly as written.
         url: String,
+        /// From `[` to `)`.
+        span: Span,
     },
     /// `![alt](url)`. The renderer must refuse unsafe URL schemes.
     Image {
@@ -186,5 +232,22 @@ pub enum Inline {
         alt: String,
         /// The image address, exactly as written.
         url: String,
+        /// From `![` to `)`.
+        span: Span,
     },
+}
+
+impl Inline {
+    /// Where this node sits in the source.
+    pub fn span(&self) -> Span {
+        match self {
+            Inline::Text { span, .. }
+            | Inline::Bold { span, .. }
+            | Inline::Italic { span, .. }
+            | Inline::Strike { span, .. }
+            | Inline::Code { span, .. }
+            | Inline::Link { span, .. }
+            | Inline::Image { span, .. } => *span,
+        }
+    }
 }

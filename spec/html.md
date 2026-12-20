@@ -9,11 +9,13 @@ returns a complete page. Output is deterministic: the same document always gives
 |----------------------------|------|
 | `# Title {#id}`            | `<h1 id="id">` (levels 1 to 6; `id` only if given) |
 | paragraph                  | `<p>` (line breaks inside are kept as newlines) |
-| `**x**` / `*x*` / `` `x` `` | `<strong>` / `<em>` / `<code>` |
+| `**x**` / `*x*` / `~~x~~` / `` `x` `` | `<strong>` / `<em>` / `<del>` / `<code>` |
+| `---` or `***`             | `<hr>` |
 | `[label](url)`             | `<a href="url">label</a>` if the URL is allowed, otherwise just `label` |
 | `> quote`                  | `<blockquote>` holding the quote's blocks |
 | `![alt](url)`              | `<img src alt loading="lazy" referrerpolicy="no-referrer">` if the URL is allowed, otherwise just the alt text |
 | `- a` / `1. a`             | `<ul>` / `<ol>` with `<li>`; an item's own text has no `<p>` |
+| `- [ ] a` / `- [x] a`      | `<li class="dm-task">` with a read-only `<input type="checkbox" disabled>` (plus `checked` when done) before the text |
 | `:::code [lang file]`      | `<figure class="dm-code">`, optional `<figcaption>`, `<pre><code class="language-LANG">` |
 | `:::math`                  | `<pre class="dm-math">` (plain text; add a maths library in your page if you want typesetting) |
 | `:::callout [type title]`  | `<aside class="dm-callout dm-callout--TYPE" role="note">`, optional `<p class="dm-callout__title">` |
@@ -46,4 +48,5 @@ A page has `<!DOCTYPE html>`, `<html lang>`, UTF-8 charset, a viewport tag, the 
 3. **Code language** becomes a class name, so only letters, digits and `-_+#` are kept.
 4. **Page language** is used only if it matches the pattern above.
 5. `--cols` is a number produced by the renderer, never text from the document. Alignment uses fixed class names.
-6. Image `alt` text is escaped like any attribute value, and images are never fetched or inlined by DocMark.
+6. Task checkboxes are written by the renderer with fixed attributes (`type`, `disabled`, `checked`); nothing from the document reaches them.
+7. Image `alt` text is escaped like any attribute value, and images are never fetched or inlined by DocMark.

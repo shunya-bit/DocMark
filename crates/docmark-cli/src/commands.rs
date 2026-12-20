@@ -236,6 +236,11 @@ pub fn check(
         writeln!(err, "error: {message}")?;
     }
     if files.is_empty() {
+        // Unreadable entries were already reported above; do not add a
+        // second, misleading "no files" message on top of them.
+        if !unreadable.is_empty() {
+            return Ok(EXIT_FAILURE);
+        }
         return Err(CliError::Failure("no .dm files found".into()));
     }
 

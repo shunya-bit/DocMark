@@ -9,13 +9,14 @@ render** `.dm` files, and there is a `docmark` command-line program.
 
 | Done | Not yet |
 |------|---------|
-| Lexer, block parser, inline parser | WebAssembly build and browser demo |
-| Document tree (AST) with source positions | Language server (editor support) |
-| Errors with stable codes and line numbers | Formatter (`docmark fmt`) |
-| Validator (duplicate ids, blocked links, empty blocks) | Strikethrough, task lists, footnotes, horizontal rules |
-| HTML output: escaped, unsafe links and images blocked | Spans on inline nodes (for exact link errors) |
-| CLI: `check`, `html`, `ast`, `explain` | Blocks other than text inside list items |
-| Blockquotes, images, table alignment, wrapped list items | |
+| Lexer, block parser, inline parser (every node has an exact source span) | Code, quotes and other blocks inside list items |
+| Document tree (AST), printable as JSON | Markdown importer (`docmark import`) |
+| Errors with stable codes and exact line and column | Formatter (`docmark fmt`) |
+| Validator (duplicate ids, blocked links at the exact link, empty blocks) | WebAssembly build and browser demo |
+| HTML output: escaped, unsafe links and images blocked | Language server (editor support) |
+| CLI: `check`, `html`, `ast`, `explain` | Footnotes, inline math, automatic heading ids |
+| Quotes, images, table alignment, wrapped list items | |
+| Horizontal rules, `~~strikethrough~~`, task lists | |
 
 ## What a `.dm` file looks like
 
@@ -30,6 +31,9 @@ render** `.dm` files, and there is a `docmark` command-line program.
 
     - A list
       - with a nested item
+    - [x] and tasks, with ~~strikethrough~~ text
+
+    ---
 
     > A quote, which can hold **any** blocks.
 
@@ -58,6 +62,7 @@ can wrap a shorter one.
 | Read | For |
 |------|-----|
 | [`docs/syntax.md`](docs/syntax.md) | Every construct, with examples, and a guide for people coming from Markdown |
+| [`docs/ast.md`](docs/ast.md) | The JSON document tree, node by node |
 | [`spec/grammar.ebnf`](spec/grammar.ebnf) | The formal grammar |
 | [`spec/errors.md`](spec/errors.md) | Every error code (or run `docmark explain DM010`) |
 | [`spec/html.md`](spec/html.md) | How blocks become HTML, and the security rules |

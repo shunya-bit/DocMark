@@ -3,7 +3,8 @@
 //! The parser already reports mistakes it can see in one place (bad
 //! tables, unknown callout types, ...). This stage reports mistakes that
 //! need the full tree: two headings sharing one id, a link or image the
-//! HTML renderer will refuse to emit, or a block with nothing in it.
+//! HTML renderer will refuse to emit (reported at the exact link), or a
+//! block with nothing in it.
 
 use crate::ast::{Block, Document, Inline};
 use crate::diagnostic::{Code, Diagnostic};
@@ -32,17 +33,12 @@ fn visit<'a>(blocks: &'a [Block], seen: &mut HashSet<&'a str>, found: &mut Vec<D
                     let message = format!("Duplicate heading id `{id}`");
                     found.push(Diagnostic::error(Code::DM020, message, *span));
                 }
-                visit_inlines(inlines, *span, found);
+                visit_inlines(inlines, found);
             }
-            Block::Paragraph { inlines, span } => visit_inlines(inlines, *span, found),
-            Block::Table {
-                headers,
-                rows,
-                span,
-                ..
-            } => {
+            Block::Paragraph { inlines, .. } => visit_inlines(inlines, found),
+            Block::Table { headers, rows, .. } => {
                 for cell in headers.iter().chain(rows.iter().flatten()) {
-                    visit_inlines(cell, *span, found);
+                    visit_inlines(cell, found);
                 }
             }
             // Headings and links can hide inside containers, so look there too.
@@ -68,10 +64,10 @@ fn visit<'a>(blocks: &'a [Block], seen: &mut HashSet<&'a str>, found: &mut Vec<D
             }
             Block::List { items, .. } => {
                 for item in items {
-                    visit(item, seen, found);
+                    visit(&item.children, seen, found);
                 }
             }
-            Block::Code { .. } | Block::Math { .. } => {}
+            Block::Code { .. } | Block::Math { .. } | Block::Rule { .. } => {}
         }
     }
 }
@@ -80,18 +76,20 @@ fn empty(found: &mut Vec<Diagnostic>, message: &str, span: Span) {
     found.push(Diagnostic::warning(Code::DM050, message, span));
 }
 
-/// Warn about links and images the renderer will not emit. Inlines carry no
-/// span of their own, so the warning points at the block that holds them.
-fn visit_inlines(inlines: &[Inline], span: Span, found: &mut Vec<Diagnostic>) {
+/// Warn about links and images the renderer will not emit. Each warning
+/// points at the exact link or image.
+fn visit_inlines(inlines: &[Inline], found: &mut Vec<Diagnostic>) {
     for inline in inlines {
         match inline {
-            Inline::Link { label, url } => {
-                blocked(found, "link", url, span);
-                visit_inlines(label, span, found);
+            Inline::Link { label, url, span } => {
+                blocked(found, "link", url, *span);
+                visit_inlines(label, found);
             }
-            Inline::Image { url, .. } => blocked(found, "image", url, span),
-            Inline::Bold(inner) | Inline::Italic(inner) => visit_inlines(inner, span, found),
-            Inline::Text(_) | Inline::Code(_) => {}
+            Inline::Image { url, span, .. } => blocked(found, "image", url, *span),
+            Inline::Bold { children, .. }
+            | Inline::Italic { children, .. }
+            | Inline::Strike { children, .. } => visit_inlines(children, found),
+            Inline::Text { .. } | Inline::Code { .. } => {}
         }
     }
 }

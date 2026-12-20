@@ -3,9 +3,9 @@
 //! It never stops at the first mistake. Each problem becomes a `Diagnostic`
 //! and parsing carries on. Text inside blocks goes to the inline parser.
 
-use crate::ast::{Alignment, Block, CalloutKind, Document, Inline, MetaBlock, MetaValue};
+use crate::ast::{Alignment, Block, CalloutKind, Document, Inline, ListItem, MetaBlock, MetaValue};
 use crate::diagnostic::{Code, Diagnostic};
-use crate::inline::parse_inlines;
+use crate::inline::{parse_inlines_at, SourceMap};
 use crate::lexer::{lex, lex_line, Line, LineKind};
 use crate::span::Span;
 use std::collections::BTreeMap;
@@ -99,7 +99,7 @@ impl<'a> Parser<'a> {
                 out.push(Block::Heading {
                     level,
                     id: id.map(|s| self.text(s).to_string()),
-                    inlines: parse_inlines(self.text(text)),
+                    inlines: parse_inlines_at(self.text(text), &SourceMap::identity(text.start)),
                     span: line.span,
                 });
             }
@@ -122,6 +122,10 @@ impl<'a> Parser<'a> {
                 let late = self.meta();
                 self.late_meta.get_or_insert(late);
             }
+            LineKind::Rule => {
+                self.pos += 1;
+                out.push(Block::Rule { span: line.span });
+            }
             LineKind::Quote { .. } => self.quote(out),
             LineKind::Text | LineKind::ColumnBreak => out.push(self.paragraph()),
         }
@@ -130,23 +134,44 @@ impl<'a> Parser<'a> {
     /// Join neighbouring text lines into one paragraph.
     fn paragraph(&mut self) -> Block {
         let mut span = self.lines[self.pos].span;
-        let mut parts = Vec::new();
+        let mut pieces = Vec::new();
         while let Some(line) = self.peek() {
             let is_break = line.kind == LineKind::ColumnBreak;
             // Inside columns, "+++" belongs to the columns block.
             let text_like =
-                line.kind == LineKind::Text || (is_break && (parts.is_empty() || !self.splitting));
+                line.kind == LineKind::Text || (is_break && (pieces.is_empty() || !self.splitting));
             if !text_like {
                 break;
             }
             span = span.merge(line.span);
-            parts.push(self.text(line.span).trim());
+            pieces.push(line.span);
             self.pos += 1;
         }
         Block::Paragraph {
-            inlines: parse_inlines(&parts.join("\n")),
+            inlines: self.inlines_of_lines(&pieces),
             span,
         }
+    }
+
+    /// Parse the text of several source lines as one run of inlines. Each
+    /// line is trimmed and the lines are joined with newlines, but every node
+    /// still gets the exact bytes it came from.
+    fn inlines_of_lines(&self, lines: &[Span]) -> Vec<Inline> {
+        if lines.is_empty() {
+            return Vec::new();
+        }
+        let mut text = String::new();
+        let mut points = Vec::new();
+        for (index, &line) in lines.iter().enumerate() {
+            let raw = self.text(line);
+            let lead = raw.len() - raw.trim_start().len();
+            if index > 0 {
+                text.push('\n');
+            }
+            points.push((text.len() as u32, line.start + lead as u32));
+            text.push_str(raw.trim());
+        }
+        parse_inlines_at(&text, &SourceMap::from_points(points))
     }
 
     /// A run of `>` lines becomes one quote. The text after each `>` is
@@ -172,9 +197,9 @@ impl<'a> Parser<'a> {
         if self.depth_base + self.fences.len() >= MAX_DEPTH {
             self.error(Code::DM012, "Quotes are nested too deeply", span);
             // Keep the text (without the first `>` level) as a plain paragraph.
-            let lines: Vec<&str> = inner.iter().map(|l| self.text(l.span).trim()).collect();
+            let spans: Vec<Span> = inner.iter().map(|l| l.span).collect();
             out.push(Block::Paragraph {
-                inlines: parse_inlines(&lines.join("\n")),
+                inlines: self.inlines_of_lines(&spans),
                 span,
             });
             return;
@@ -203,7 +228,7 @@ impl<'a> Parser<'a> {
     /// A run of items at one indent. Items 2+ spaces deeper are nested.
     fn list(&mut self, indent: u32, ordered: bool, depth: usize) -> Block {
         let mut span = self.lines[self.pos].span;
-        let mut items: Vec<Vec<Block>> = Vec::new();
+        let mut items: Vec<ListItem> = Vec::new();
 
         while let Some(line) = self.peek() {
             let LineKind::ListItem {
@@ -222,9 +247,12 @@ impl<'a> Parser<'a> {
                 let nested = self.list(line.indent, kind, depth + 1);
                 if let Block::List { span: inner, .. } = &nested {
                     span = span.merge(*inner);
+                    if let Some(item) = items.last_mut() {
+                        item.span = item.span.merge(*inner);
+                    }
                 }
                 if let Some(item) = items.last_mut() {
-                    item.push(nested);
+                    item.children.push(nested);
                 }
                 continue;
             }
@@ -234,6 +262,9 @@ impl<'a> Parser<'a> {
             }
             self.pos += 1;
             span = span.merge(line.span);
+            let mut item_span = line.span;
+            // `- [ ]` and `- [x]` make a task item.
+            let (checked, text) = self.task_marker(text);
             // Plain lines indented deeper than the marker continue the item.
             let mut text_span = text;
             let mut pieces = vec![text];
@@ -243,20 +274,40 @@ impl<'a> Parser<'a> {
                 }
                 self.pos += 1;
                 span = span.merge(next.span);
+                item_span = item_span.merge(next.span);
                 text_span = text_span.merge(next.span);
                 pieces.push(next.span);
             }
-            let lines: Vec<&str> = pieces.iter().map(|&s| self.text(s).trim()).collect();
-            items.push(vec![Block::Paragraph {
-                inlines: parse_inlines(&lines.join("\n")),
-                span: text_span,
-            }]);
+            items.push(ListItem {
+                checked,
+                span: item_span,
+                children: vec![Block::Paragraph {
+                    inlines: self.inlines_of_lines(&pieces),
+                    span: text_span,
+                }],
+            });
         }
         Block::List {
             ordered,
             items,
             span,
         }
+    }
+
+    /// Look for a task marker (`[ ]`, `[x]` or `[X]`, then a space or the end)
+    /// at the start of an item's text. Returns the state and the rest of the text.
+    fn task_marker(&self, text: Span) -> (Option<bool>, Span) {
+        let raw = self.text(text).as_bytes();
+        let checked = match raw {
+            [b'[', b' ', b']', rest @ ..] if matches!(rest.first(), None | Some(b' ')) => false,
+            [b'[', b'x' | b'X', b']', rest @ ..] if matches!(rest.first(), None | Some(b' ')) => {
+                true
+            }
+            _ => return (None, text),
+        };
+        // Skip the marker and the one space after it, if there is one.
+        let used = if raw.get(3) == Some(&b' ') { 4 } else { 3 };
+        (Some(checked), Span::new(text.start + used, text.end))
     }
 
     /// A `:::type` block. `pos` is on the opening line.
@@ -483,7 +534,8 @@ impl<'a> Parser<'a> {
 
     /// Build a table; the first row is the header.
     fn table(&mut self, lines: &[Span], span: Span) -> Block {
-        if lines.iter().all(|&line| self.text(line).trim().is_empty()) {
+        let blank = lines.iter().all(|&line| self.text(line).trim().is_empty());
+        if blank {
             let message = "This table has no content";
             self.diagnostics
                 .push(Diagnostic::warning(Code::DM050, message, span));
@@ -492,22 +544,27 @@ impl<'a> Parser<'a> {
         let mut alignments: Option<Vec<Alignment>> = None;
         let mut rows = Vec::new();
         for &line in lines {
-            let text = self.text(line).trim();
+            let raw = self.text(line);
+            let text = raw.trim();
             if text.is_empty() {
                 continue;
             }
-            let Some(cells) = split_row(text) else {
+            let lead = (raw.len() - raw.trim_start().len()) as u32;
+            let Some(cells) = split_row(text, line.start + lead) else {
                 self.error(Code::DM030, "A row must start and end with |", line);
                 continue;
             };
             // A Markdown-style row such as |---|:---:| is accepted right after
             // the header. It is not shown; it sets the column alignment.
             let after_header = headers.as_ref().is_some_and(|h| h.len() == cells.len());
-            if after_header && rows.is_empty() && cells.iter().all(|c| is_separator_cell(c)) {
-                alignments = Some(cells.iter().map(|c| alignment_of(c)).collect());
+            if after_header && rows.is_empty() && cells.iter().all(|(c, _)| is_separator_cell(c)) {
+                alignments = Some(cells.iter().map(|(c, _)| alignment_of(c)).collect());
                 continue;
             }
-            let cells: Vec<Vec<Inline>> = cells.iter().map(|c| parse_inlines(c)).collect();
+            let cells: Vec<Vec<Inline>> = cells
+                .iter()
+                .map(|(text, map)| parse_inlines_at(text, map))
+                .collect();
             match &headers {
                 None => headers = Some(cells),
                 Some(head) => {
@@ -519,6 +576,13 @@ impl<'a> Parser<'a> {
                     rows.push(cells);
                 }
             }
+        }
+        // Every line was a bad row: the errors above explain why, and this
+        // says what the author ends up with.
+        if headers.is_none() && !blank {
+            let message = "This table has no valid rows";
+            self.diagnostics
+                .push(Diagnostic::warning(Code::DM050, message, span));
         }
         let headers = headers.unwrap_or_default();
         Block::Table {
@@ -579,25 +643,50 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// Split `| a | b |` into cells. `\|` is a literal pipe.
-fn split_row(row: &str) -> Option<Vec<String>> {
-    let mut chars = row.strip_prefix('|')?.chars().peekable();
+/// Split `| a | b |` into cells. `\|` is a literal pipe. `base` is where the
+/// row starts in the file. Each cell comes with a map back to the file, so
+/// that nodes inside it get exact spans even after `\|` loses its backslash.
+fn split_row(row: &str, base: u32) -> Option<Vec<(String, SourceMap)>> {
+    let body = row.strip_prefix('|')?;
+    let origin = base + 1; // the file position of `body[0]`
     let mut cells = Vec::new();
     let mut cell = String::new();
-    while let Some(c) = chars.next() {
+    let mut points = vec![(0, origin)];
+    let mut chars = body.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        let here = origin + i as u32;
         match c {
-            '\\' if chars.peek() == Some(&'|') => cell.extend(chars.next()),
+            // `\|` is one pipe: the backslash is dropped, so from the pipe on
+            // the text sits one byte further right in the file.
+            '\\' if matches!(chars.peek(), Some(&(_, '|'))) => {
+                chars.next();
+                points.push((cell.len() as u32, here + 1));
+                cell.push('|');
+            }
             // Keep other escapes intact for the inline parser.
             '\\' => {
                 cell.push(c);
-                cell.extend(chars.next());
+                if let Some((_, escaped)) = chars.next() {
+                    cell.push(escaped);
+                }
             }
-            '|' => cells.push(std::mem::take(&mut cell).trim().to_string()),
+            '|' => {
+                let finished = std::mem::take(&mut cell);
+                let map =
+                    SourceMap::from_points(std::mem::replace(&mut points, vec![(0, here + 1)]));
+                cells.push(trim_cell(finished, &map));
+            }
             _ => cell.push(c),
         }
     }
     // Text left over means the closing pipe is missing.
     (cell.is_empty() && !cells.is_empty()).then_some(cells)
+}
+
+/// Trim a cell, keeping its map in step with the text that was cut off.
+fn trim_cell(cell: String, map: &SourceMap) -> (String, SourceMap) {
+    let lead = cell.len() - cell.trim_start().len();
+    (cell.trim().to_string(), map.skip(lead))
 }
 
 /// Read a string, number, boolean or list of strings.

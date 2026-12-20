@@ -18,7 +18,7 @@ fn table_rows(source: &str) -> Vec<Vec<String>> {
         .map(|row| {
             row.iter()
                 .map(|cell| match cell.first() {
-                    Some(Inline::Text(text)) => text.clone(),
+                    Some(Inline::Text { text, .. }) => text.clone(),
                     _ => String::new(),
                 })
                 .collect()

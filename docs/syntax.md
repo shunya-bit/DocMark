@@ -14,7 +14,7 @@ A DocMark file (`.dm`) is plain UTF-8 text. This page describes every construct.
 ## Contents
 
 [Metadata](#metadata) · [Headings](#headings) · [Paragraphs](#paragraphs) · [Inline formatting](#inline-formatting) ·
-[Lists](#lists) · [Quotes](#quotes) · [Code](#code) · [Math](#math) · [Callouts](#callouts) · [Tables](#tables) ·
+[Lists](#lists) · [Task lists](#task-lists) · [Quotes](#quotes) · [Horizontal rules](#horizontal-rules) · [Code](#code) · [Math](#math) · [Callouts](#callouts) · [Tables](#tables) ·
 [Columns](#columns) · [Nesting blocks](#nesting-blocks) · [Errors](#errors-and-recovery) ·
 [From Markdown](#coming-from-markdown)
 
@@ -62,6 +62,7 @@ tree and shown as ordinary spaces in HTML. There is no hard line break.
 |-------|--------|
 | `**bold**` | **bold** |
 | `*italic*` | *italic* |
+| `~~strikethrough~~` | ~~strikethrough~~ |
 | `` `code` `` | `code` (nothing inside is formatted) |
 | ``` ``a`b`` ``` | `a`b` (a run of backticks is closed by a run of the same length) |
 | `[label](https://example.com)` | a link |
@@ -70,7 +71,8 @@ tree and shown as ordinary spaces in HTML. There is no hard line break.
 
 * Formatting nests: `**bold and *italic***`.
 * A marker with no partner is plain text, not an error: `2 * 3 * 4` stays as written.
-* `*` must touch the text it formats: `* not italic *` is text.
+* `*` and `~~` must touch the text they format: `* not italic *` and `~~ not struck ~~` are text. A single `~` is
+  just a tilde.
 * Link and image targets contain no spaces, may hold balanced `(` `)` pairs, use `\(` and `\)` for others, and are at
   most 2048 bytes. An empty target is not a link.
 * Links cannot contain links. An image can sit inside a link: `[![logo](logo.png)](https://example.com)`.
@@ -101,7 +103,20 @@ tree and shown as ordinary spaces in HTML. There is no hard line break.
 * Switching between bullets and numbers at the same level starts a new list.
 * A blank line, or a line that is not indented, ends the list.
 * An item holds text and nested lists. Other blocks (code, quotes, ...) are not supported inside list items yet.
+* Task markers (`- [ ]`) are described under [Task lists](#task-lists).
 * Lists can nest 32 levels deep; deeper items become siblings and give `DM012`.
+
+## Task lists
+
+```
+- [ ] Write the docs
+- [x] Fix the bugs
+1. [X] Numbered items work too
+```
+
+* `[ ]` is an open task, `[x]` or `[X]` a finished one. The marker must be followed by a space or the end of the line,
+  so `[]`, `[xx]` and `[x]text` are ordinary text. Escape the bracket (`\[ ]`) to write a literal one.
+* In HTML a task item shows a read-only checkbox.
 
 ## Quotes
 
@@ -117,6 +132,17 @@ tree and shown as ordinary spaces in HTML. There is no hard line break.
 * The quote ends at the first line without `>`. There is no "lazy" continuation.
 * Fences opened inside a quote must be closed inside it.
 * To start a paragraph with a literal `>`, escape it: `\> not a quote`.
+
+## Horizontal rules
+
+Three or more `-`, or three or more `*`, alone on a line (starting in the first column) draw a rule:
+
+```
+---
+```
+
+Lines such as `--`, `- - -` or `--- text` are not rules. Because there are no "setext" headings, a `---` under a line of
+text is a rule, not a heading underline.
 
 ## Code
 
@@ -229,5 +255,6 @@ The full list is in [`spec/errors.md`](../spec/errors.md).
 | pipe tables | `:::table` ... `:::` with the same rows |
 | YAML front matter | `@meta { ... }` |
 | raw HTML | not supported, by design |
-| `---` rule, `~~strike~~`, `- [ ]` tasks, footnotes, `[ref]: url` links, autolinks `<url>`, setext headings | not supported yet |
+| `---` rule, `~~strike~~`, `- [ ]` tasks | the same |
+| footnotes, `[ref]: url` links, autolinks `<url>`, setext headings | not supported yet |
 | (none) | callouts, columns, math blocks, explicit heading ids, error codes |

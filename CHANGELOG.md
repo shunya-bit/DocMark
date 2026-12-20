@@ -4,11 +4,24 @@ All notable changes are listed here. DocMark is pre-1.0, so the syntax and the J
 
 ## Unreleased
 
+### Breaking changes to the JSON tree (pre-1.0)
+- **Every inline node now has a `span`**, so a warning can point at the exact link or image instead of the whole
+  paragraph. Inline nodes are now objects with named fields (`{"type":"text","text":"a","span":{...}}`) instead of
+  `{"type":"text","value":"a"}`.
+- **List items are objects**: `{"checked": null|true|false, "children": [...], "span": {...}}` instead of bare lists of blocks.
+- New node types: `rule` (block) and `strike` (inline). See `docs/ast.md`.
+
 ### Security
 - Links and images whose target starts with two slashes or backslashes (`//host`, `\\host`, `/\host`) are now
   refused. They name another server, and on a page opened from a Windows file they can contact a network share.
 
 ### Added
+- Horizontal rules: `---` or `***` (three or more) on a line of their own.
+- `~~strikethrough~~`, rendered as `<del>`.
+- Task lists: `- [ ] todo` and `- [x] done`, rendered with a read-only checkbox.
+- `DM040` warnings now point at the exact link or image, and `DM050` also covers tables whose only rows are invalid.
+- `docs/ast.md`: the JSON tree, node by node.
+- The random-input tests now also check that the source under every inline node looks like the node.
 - Blockquotes (`> text`), which can hold any blocks and nest.
 - Images (`![alt](url)`), including images inside links; unsafe targets show the alt text.
 - Table column alignment from the `|:---:|` separator row (`left`, `center`, `right`).
@@ -25,6 +38,7 @@ All notable changes are listed here. DocMark is pre-1.0, so the syntax and the J
   Older JSON without `alignments` still loads.
 
 ### Fixed
+- `docmark check` on a folder whose only content is unreadable no longer adds a misleading "no .dm files found".
 - A `+++` line no longer splits paragraphs outside `:::columns`.
 - Blocks and quotes nested past the depth limit no longer leak their contents into the blocks around them or lose
   their text: raw blocks are unaffected by the limit, and deeper containers are kept as code with `DM012`.

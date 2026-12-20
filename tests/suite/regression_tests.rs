@@ -4,6 +4,7 @@
 use docmark_core::{
     check, lex, parse, parse_inlines, Block, Code, Inline, LineCol, LineIndex, LineKind, MetaValue,
 };
+use docmark_tests::{code, strip, text};
 
 /// Helper: the error codes `check` finds.
 fn codes(source: &str) -> Vec<Code> {
@@ -166,8 +167,12 @@ fn unclosed_meta_is_reported_and_parsing_continues() {
 fn table_edge_cases() {
     // Empty cells are fine; a missing closing pipe or a lone pipe is not.
     assert!(codes(":::table\n| | |\n| x | |\n:::\n").is_empty());
-    assert_eq!(codes(":::table\n| a | b\n:::\n"), [Code::DM030]);
-    assert_eq!(codes(":::table\n|\n:::\n"), [Code::DM030]);
+    // A table whose only rows are bad also warns that nothing usable is left.
+    assert_eq!(
+        codes(":::table\n| a | b\n:::\n"),
+        [Code::DM050, Code::DM030]
+    );
+    assert_eq!(codes(":::table\n|\n:::\n"), [Code::DM050, Code::DM030]);
     assert_eq!(codes(":::table\n| a |\nnot a row\n:::\n"), [Code::DM030]);
 }
 
@@ -243,10 +248,7 @@ fn plus_plus_plus_is_plain_text_outside_columns() {
     let Block::Paragraph { inlines, .. } = &doc.blocks[0] else {
         panic!("expected one paragraph");
     };
-    assert_eq!(
-        inlines,
-        &[Inline::Text("First line\n+++\nThird line".into())]
-    );
+    assert_eq!(strip(inlines), [text("First line\n+++\nThird line")]);
     // ...in a quote or a callout either, even when they sit inside columns.
     assert_eq!(parse("> a\n> +++\n> b\n").0.blocks.len(), 1);
     let source = "::::columns\n:::callout [type=\"tip\"]\na\n+++\nb\n:::\n+++\nsecond\n::::\n";
@@ -352,25 +354,21 @@ fn meta_keys_follow_the_attribute_key_rule() {
 
 #[test]
 fn backtick_runs_work_like_commonmark() {
-    let code = |s: &str| parse_inlines(s);
+    let parse = |s: &str| strip(&parse_inlines(s));
     // Double backticks can hold a single one.
-    assert_eq!(code("``a`b``"), [Inline::Code("a`b".into())]);
+    assert_eq!(parse("``a`b``"), [code("a`b")]);
     // One space of padding on each side is dropped.
-    assert_eq!(code("`` `x` ``"), [Inline::Code("`x`".into())]);
+    assert_eq!(parse("`` `x` ``"), [code("`x`")]);
     // A run only closes with a run of the same length.
-    assert_eq!(code("```a``b```"), [Inline::Code("a``b".into())]);
+    assert_eq!(parse("```a``b```"), [code("a``b")]);
     // No partner: the whole run is text, and later spans still work.
     // (Here the lone backticks pair up with each other, as in CommonMark.)
     assert_eq!(
-        code("`` a ` b `c`"),
-        [
-            Inline::Text("`` a ".into()),
-            Inline::Code("b".into()),
-            Inline::Text("c`".into())
-        ]
+        parse("`` a ` b `c`"),
+        [text("`` a "), code("b"), text("c`")]
     );
-    assert_eq!(code("``"), [Inline::Text("``".into())]);
-    assert_eq!(code("`a` and `b`").len(), 3);
+    assert_eq!(parse("``"), [text("``")]);
+    assert_eq!(parse("`a` and `b`").len(), 3);
 }
 
 #[test]

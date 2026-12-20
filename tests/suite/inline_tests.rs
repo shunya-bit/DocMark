@@ -1,22 +1,13 @@
 //! Inline parser tests.
 
-use docmark_core::{parse, parse_inlines, Block, Inline};
+use docmark_core::{parse, parse_inlines as parse_with_spans, Block, Inline};
 
-// Short helpers to build the expected nodes.
-fn t(s: &str) -> Inline {
-    Inline::Text(s.to_string())
-}
-fn b(inner: Vec<Inline>) -> Inline {
-    Inline::Bold(inner)
-}
-fn i(inner: Vec<Inline>) -> Inline {
-    Inline::Italic(inner)
-}
-fn link(label: Vec<Inline>, url: &str) -> Inline {
-    Inline::Link {
-        label,
-        url: url.to_string(),
-    }
+// Short names for the shared helpers that build expected nodes.
+use docmark_tests::{bold as b, code, italic as i, link, strip, text as t};
+
+/// Parse, then drop the positions so the result can be compared by shape.
+fn parse_inlines(text: &str) -> Vec<Inline> {
+    strip(&parse_with_spans(text))
 }
 
 #[test]
@@ -34,10 +25,7 @@ fn bold_and_italic_can_nest() {
 
 #[test]
 fn code_is_never_formatted() {
-    assert_eq!(
-        parse_inlines("`**x**` y"),
-        [Inline::Code("**x**".into()), t(" y")]
-    );
+    assert_eq!(parse_inlines("`**x**` y"), [code("**x**"), t(" y")]);
 }
 
 #[test]
@@ -68,7 +56,7 @@ fn block_parser_uses_inline_parser() {
     let Block::Heading { inlines, .. } = &doc.blocks[0] else {
         panic!("expected a heading");
     };
-    assert_eq!(inlines[1], b(vec![t("bold")]));
+    assert_eq!(strip(&inlines[1..2]), [b(vec![t("bold")])]);
 }
 
 #[test]

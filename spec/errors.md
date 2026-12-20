@@ -13,4 +13,4 @@
 | DM030 | Table row has the wrong number of cells       |
 | DM031 | Missing or unknown callout type               |
 | DM040 | Link or image uses a blocked URL scheme (warning) |
-| DM050 | Empty block: column, table, callout or quote (warning) |
+| DM050 | Empty block: column, table (no lines or no valid rows), callout or quote (warning) |

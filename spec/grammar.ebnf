@@ -24,7 +24,8 @@ value       = string | number | "true" | "false" | "[" , [ string , { "," , stri
 string      = '"' , { char - '"' - "\" | "\" , any } , '"' ;
 
 (* ---- Blocks --------------------------------------------------------- *)
-block       = heading | fenced | quote | list | paragraph ;
+block       = heading | rule | fenced | quote | list | paragraph ;
+rule        = ( 3 * "-" , { "-" } ) | ( 3 * "*" , { "*" } ) , newline ;   (* first column, nothing else on the line *)
 heading     = 1..6 * "#" , " " , text , [ " {#" , id , "}" ] , newline ;
 id          = ( letter | digit | "-" | "_" ) , { letter | digit | "-" | "_" } ;
 
@@ -68,7 +69,8 @@ quote       = ">" , [ " " ] , text , newline , { ">" , [ " " ] , text , newline 
 
 (* ---- Lists ---------------------------------------------------------- *)
 list        = item , { item } ;
-item        = ( "-" | "*" | digit , { digit } , "." ) , " " , text , newline ;
+item        = ( "-" | "*" | digit , { digit } , "." ) , " " , [ task ] , text , newline ;
+task        = ( "[ ]" | "[x]" | "[X]" ) , ( " " | end of text ) ;   (* a task item; otherwise ordinary *)
 (* An item is its first line plus any plain-text lines directly below it that are
    indented more than its marker (continuation lines, joined with newlines).
    A list item that starts 2 or more spaces deeper than the previous item starts
@@ -82,9 +84,10 @@ paragraph   = text , newline , { text , newline } ;
 
 (* ---- Inline formatting (headings, paragraphs, items, table cells) ---- *)
 text        = { inline } ;
-inline      = bold | italic | code_span | link | image | escape | plain ;
+inline      = bold | italic | strike | code_span | link | image | escape | plain ;
 bold        = "**" , text , "**" ;
 italic      = "*" , text , "*" ;
+strike      = "~~" , text , "~~" ;                  (* like bold: the markers must touch the text *)
 code_span   = run , chars , run ;                   (* no formatting inside *)
 (* A "run" is one or more backticks. The span ends at the next run with exactly the
    same length, so ``a`b`` shows a`b. One space on each side is dropped when both are

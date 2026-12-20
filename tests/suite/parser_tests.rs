@@ -1,6 +1,7 @@
 //! Block parser tests: correct documents and broken ones.
 
-use docmark_core::{parse, Block, CalloutKind, Code, Inline, MetaValue};
+use docmark_core::{parse, Block, CalloutKind, Code, MetaValue};
+use docmark_tests::{strip, text};
 
 /// Helper: just the error codes for some source.
 fn codes(source: &str) -> Vec<Code> {
@@ -18,7 +19,7 @@ fn sample_file_parses_cleanly() {
     let Block::List { items, .. } = &doc.blocks[1] else {
         panic!("expected a list");
     };
-    assert_eq!(items[0].len(), 2, "paragraph plus nested list");
+    assert_eq!(items[0].children.len(), 2, "paragraph plus nested list");
 
     let Block::Columns { columns, .. } = &doc.blocks[2] else {
         panic!("expected columns");
@@ -52,7 +53,7 @@ fn tables_allow_escaped_pipes_and_report_bad_rows() {
     let Block::Table { rows, .. } = &doc.blocks[0] else {
         panic!("expected a table");
     };
-    assert_eq!(rows[0][0], vec![Inline::Text("x | y".into())]);
+    assert_eq!(strip(&rows[0][0]), vec![text("x | y")]);
 }
 
 #[test]

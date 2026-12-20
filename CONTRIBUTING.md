@@ -57,11 +57,14 @@ CI runs exactly these on Linux, Windows and macOS, plus a WebAssembly build chec
 fixture `tests/invalid/DMxxx_short_name.dm`; the fixture test reads the expected code from the file name.
 
 **Add a block type.** Add a `Block` variant in `ast.rs` (with doc comments), parse it in `parser.rs`, handle it in
-`validator.rs` and `html.rs`, add the arm to `block_spans` in `tests/lib.rs`, then update the grammar and
+`validator.rs` and `html.rs`, add the arm to `block_spans` and `collect_inlines` in `tests/lib.rs`, then update the grammar and
 syntax reference. The compiler lists every `match` that needs the new arm.
 
 **Add inline syntax.** Extend `inline.rs`. Keep it linear-time: no unbounded re-scanning, and keep the limits
-`MAX_OPEN` and `MAX_URL` meaningful.
+`MAX_OPEN` and `MAX_URL` meaningful. Every node needs an exact `span`: text that is not a plain slice of the file
+(wrapped lines, `\|` in tables) is translated back through the `SourceMap`. Add the new marker to
+`check_inline_markers` in `tests/lib.rs`, so the random tests verify it. In tests, build expected nodes with the
+helpers in `tests/lib.rs` (`text`, `bold`, ...) and compare parsed ones through `strip`, which removes positions.
 
 **Change the HTML output.** Refresh the golden files with `UPDATE_GOLDEN=1 cargo test --test html`, then read the
 diff of `tests/valid/*.html` before committing: it is the exact change users will see.

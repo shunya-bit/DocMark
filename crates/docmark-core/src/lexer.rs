@@ -49,6 +49,8 @@ pub enum LineKind {
         /// The text after the marker.
         content: Span,
     },
+    /// `---` or `***` (three or more), on a line of its own.
+    Rule,
     /// `+++`, which separates columns.
     ColumnBreak,
     /// Anything else, including table rows and `@meta` entries.
@@ -118,6 +120,9 @@ fn classify(line: &str, indent: usize, base: usize) -> LineKind {
     if is_meta_start(line) {
         return LineKind::MetaStart;
     }
+    if indent == 0 && is_rule(line) {
+        return LineKind::Rule;
+    }
     // Quotes must start in the first column.
     if indent == 0 && line.starts_with('>') {
         let marker = if line[1..].starts_with(' ') { 2 } else { 1 };
@@ -128,6 +133,11 @@ fn classify(line: &str, indent: usize, base: usize) -> LineKind {
     heading(line, base)
         .or_else(|| fence(line, base))
         .unwrap_or(LineKind::Text)
+}
+
+/// Three or more `-`, or three or more `*`, and nothing else.
+fn is_rule(line: &str) -> bool {
+    line.len() >= 3 && (line.bytes().all(|b| b == b'-') || line.bytes().all(|b| b == b'*'))
 }
 
 /// `@meta {`, with any number of spaces (or none) before the brace.

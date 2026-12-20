@@ -1,15 +1,19 @@
 //! Tests for the syntax added after the first parser: quotes, images, list
 //! continuation lines, table alignment, tolerant `@meta` and empty blocks.
 
-use docmark_core::{check, lex, parse, parse_inlines, Alignment, Block, Code, Inline, LineKind};
+use docmark_core::{
+    check, lex, parse, parse_inlines as parse_with_spans, Alignment, Block, Code, Inline, LineKind,
+};
+use docmark_tests::{image, link, strip, text};
 
 /// Helper: the codes `check` finds.
 fn codes(source: &str) -> Vec<Code> {
     check(source).1.iter().map(|d| d.code).collect()
 }
 
-fn text(s: &str) -> Inline {
-    Inline::Text(s.to_string())
+/// Parse inlines and drop the positions, to compare by shape.
+fn parse_inlines(source: &str) -> Vec<Inline> {
+    strip(&parse_with_spans(source))
 }
 
 // ---------------------------------------------------------------------
@@ -67,7 +71,7 @@ fn a_backslash_makes_a_line_start_literally() {
     let Block::Paragraph { inlines, .. } = &doc.blocks[0] else {
         panic!("expected a paragraph");
     };
-    assert_eq!(inlines, &[text("> not a quote")]);
+    assert_eq!(strip(inlines), [text("> not a quote")]);
     // Indented, it is not a quote either.
     assert!(matches!(lex(" > x")[0].kind, LineKind::Text));
 }
@@ -88,27 +92,18 @@ fn very_deep_quotes_report_dm012_instead_of_overflowing() {
 fn images_parse_with_plain_text_alt() {
     assert_eq!(
         parse_inlines("![a **b** `c`](x.png)"),
-        [Inline::Image {
-            alt: "a b c".into(),
-            url: "x.png".into()
-        }]
+        [image("a b c", "x.png")]
     );
     assert_eq!(
         parse_inlines("see ![](x.png)"),
-        [
-            text("see "),
-            Inline::Image {
-                alt: String::new(),
-                url: "x.png".into()
-            }
-        ]
+        [text("see "), image("", "x.png")]
     );
 }
 
 #[test]
 fn images_and_links_can_be_combined() {
     let nodes = parse_inlines("[![logo](a.png)](home.html)");
-    let [Inline::Link { label, url }] = nodes.as_slice() else {
+    let [Inline::Link { label, url, .. }] = nodes.as_slice() else {
         panic!("expected one link: {nodes:?}");
     };
     assert_eq!(url, "home.html");
@@ -128,13 +123,7 @@ fn broken_image_syntax_stays_text() {
     // Escaped: a literal "!" followed by a normal link.
     assert_eq!(
         parse_inlines(r"\![a](b)"),
-        [
-            text("!"),
-            Inline::Link {
-                label: vec![text("a")],
-                url: "b".into()
-            }
-        ]
+        [text("!"), link(vec![text("a")], "b")]
     );
 }
 
@@ -161,9 +150,9 @@ fn item_texts(source: &str) -> Vec<String> {
     };
     items
         .iter()
-        .map(|item| match &item[0] {
+        .map(|item| match &item.children[0] {
             Block::Paragraph { inlines, .. } => match inlines.as_slice() {
-                [Inline::Text(t)] => t.clone(),
+                [Inline::Text { text, .. }] => text.clone(),
                 other => format!("{other:?}"),
             },
             _ => String::new(),
@@ -190,13 +179,13 @@ fn continuation_works_in_nested_and_numbered_lists() {
         panic!("expected a list");
     };
     assert_eq!(items.len(), 2);
-    let Block::List { items: inner, .. } = &items[0][1] else {
+    let Block::List { items: inner, .. } = &items[0].children[1] else {
         panic!("expected a nested list");
     };
-    let Block::Paragraph { inlines, .. } = &inner[0][0] else {
+    let Block::Paragraph { inlines, .. } = &inner[0].children[0] else {
         panic!("expected text");
     };
-    assert_eq!(inlines, &[text("nested\nnested too")]);
+    assert_eq!(strip(inlines), [text("nested\nnested too")]);
 }
 
 #[test]

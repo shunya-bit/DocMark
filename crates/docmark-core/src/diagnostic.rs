@@ -153,7 +153,8 @@ Fix: use an allowed URL."#
             }
             Code::DM050 => {
                 r#"A block has nothing in it: a columns block with an empty column, a table with
-nothing in it, or a callout or quote with no content. It is probably unfinished.
+no lines or no valid rows, or a callout or quote with no content. It is probably
+unfinished.
 Fix: add the missing content, or remove the block."#
             }
         }

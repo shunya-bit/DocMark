@@ -31,7 +31,8 @@ produced when the document has errors, but the exit code reports them. See [html
 
 ### `ast`
 Prints the document tree as JSON (indented; `--compact` for one line). This is the same tree the library
-returns: every node has a `"type"` and byte-offset `"span"`s. Problems go to standard error.
+returns: every block and inline node has a `"type"` and a byte-offset `"span"`. The layout is described in
+[`docs/ast.md`](../docs/ast.md). Problems go to standard error.
 The JSON layout is not yet frozen, so it may still change before version 1.0.
 
 ### `explain`

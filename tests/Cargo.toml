@@ -74,3 +74,7 @@ path = "suite/polish_tests.rs"
 [[test]]
 name = "syntax"
 path = "suite/syntax_tests.rs"
+
+[[test]]
+name = "core_syntax"
+path = "suite/core_syntax_tests.rs"
