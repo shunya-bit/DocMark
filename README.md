@@ -11,7 +11,7 @@ render** `.dm` files, and there is a `docmark` command-line program.
 |------|---------|
 | Lexer, block parser, inline parser (every node has an exact source span) | Code, quotes and other blocks inside list items |
 | Document tree (AST), printable as JSON | Markdown importer (`docmark import`) |
-| Errors with stable codes and exact line and column | Formatter (`docmark fmt`) |
+| Errors with stable codes and exact line and column, plus warnings for Markdown habits | Formatter (`docmark fmt`) |
 | Validator (duplicate ids, blocked links at the exact link, empty blocks) | WebAssembly build and browser demo |
 | HTML output: escaped, unsafe links and images blocked | Language server (editor support) |
 | CLI: `check`, `html`, `ast`, `explain` | Footnotes, inline math, automatic heading ids |

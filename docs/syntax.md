@@ -233,8 +233,8 @@ Containers (`callout`, `columns`, quotes) hold blocks. `code`, `math` and `table
 `docmark check` prints `file:line:column: error[CODE]: message`. Run `docmark explain DM010` for details on any code.
 The full list is in [`spec/errors.md`](../spec/errors.md).
 
-* **Errors** (like an unclosed block) mean the file is wrong. **Warnings** (blocked links, empty blocks) mean it
-  is probably unfinished.
+* **Errors** (like an unclosed block) mean the file is wrong. **Warnings** (blocked links, empty blocks, Markdown
+  habits) mean it is probably unfinished or not what you meant.
 * The document is always produced, even with errors, so one mistake never hides the rest.
 * An unclosed `code`, `math` or `table` block inside a container ends where the container closes, so the damage
   stays local.
@@ -243,6 +243,21 @@ The full list is in [`spec/errors.md`](../spec/errors.md).
 * Unknown block types suggest a close match: ``Unknown block type `Code`; did you mean `code`?``
 
 ## Coming from Markdown
+
+Markdown never reports mistakes, so Markdown pasted into a `.dm` file can look fine to `check` and still render wrongly.
+DocMark therefore warns (`DM060`) about four habits that are valid DocMark but almost certainly meant as Markdown:
+
+| You wrote | DocMark reads it as | Write this instead |
+|-----------|---------------------|--------------------|
+| ```` ```rust ```` ... ```` ``` ```` | an inline code span | `:::code [lang="rust"]` ... `:::` |
+| `\|---\|---\|` outside a table | plain text | wrap the rows in `:::table` ... `:::` |
+| `---`, `title: x`, `---` at the top | a rule, text, a rule | `@meta { title: "x" }` |
+| `_italic_` and `__bold__` | plain text with underscores | `*italic*` and `**bold**` |
+
+The warnings aim to be right almost every time: code blocks and code spans are never checked (so a document can still
+show Markdown as an example), and `snake_case_names`, file names and URLs are left alone. To keep a literal
+`_underscore_` in text, write `\_underscore\_` or put it in a code span. Other differences (link titles, `<autolinks>`,
+`[ref]` links, raw HTML, hard line breaks, `&entities;`) are listed in the table below and are not warned about yet.
 
 | Markdown | DocMark |
 |----------|---------|

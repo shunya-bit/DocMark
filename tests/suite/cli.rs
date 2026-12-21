@@ -342,3 +342,38 @@ fn a_folder_with_only_unreadable_entries_gives_one_clear_message() {
     assert!(!err.contains("no .dm files found"), "{err}");
     assert!(out.is_empty(), "{out}");
 }
+
+// ---------------------------------------------------------------------
+// Markdown-habit warnings
+// ---------------------------------------------------------------------
+
+#[test]
+fn markdown_habits_warn_but_do_not_fail_unless_asked() {
+    let markdown = b"This is _important_.\n";
+    let (code, out, _) = run(&["check", "-"], markdown);
+    assert_eq!(code, EXIT_OK, "a warning alone does not fail the check");
+    assert!(out.contains("<stdin>:1:9: warning[DM060]"), "{out}");
+    assert!(out.contains("1 warning"), "{out}");
+    assert_eq!(
+        run(&["check", "--deny-warnings", "-"], markdown).0,
+        EXIT_PROBLEMS
+    );
+
+    // `docmark html` shows the same warning on the error stream.
+    let (code, out, err) = run(&["html", "--fragment", "-"], markdown);
+    assert_eq!(code, EXIT_OK);
+    assert_eq!(
+        out, "<p>This is _important_.</p>\n",
+        "the output is unchanged"
+    );
+    assert!(err.contains("warning[DM060]"), "{err}");
+}
+
+#[test]
+fn explain_dm060_lists_the_habits() {
+    let (code, out, _) = run(&["explain", "DM060"], b"");
+    assert_eq!(code, EXIT_OK);
+    for word in ["code fence", "table", "front matter", "emphasis", "Fix:"] {
+        assert!(out.contains(word), "{word}: {out}");
+    }
+}

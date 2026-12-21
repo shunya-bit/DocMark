@@ -14,3 +14,4 @@
 | DM031 | Missing or unknown callout type               |
 | DM040 | Link or image uses a blocked URL scheme (warning) |
 | DM050 | Empty block: column, table (no lines or no valid rows), callout or quote (warning) |
+| DM060 | Looks like Markdown: ``` fence, `|---|` row, YAML front matter, `_italic_` (warning) |

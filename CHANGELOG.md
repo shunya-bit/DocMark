@@ -16,6 +16,9 @@ All notable changes are listed here. DocMark is pre-1.0, so the syntax and the J
   refused. They name another server, and on a page opened from a Windows file they can contact a network share.
 
 ### Added
+- Warning `DM060` for Markdown habits that silently render wrongly: ```` ``` ```` code fences, `|---|` table rows outside a
+  table, YAML front matter, and `_italic_` / `__bold__`. It aims for precision: code is never checked, and identifiers
+  such as `snake_case_names` are left alone. `docmark explain DM060` lists them.
 - Horizontal rules: `---` or `***` (three or more) on a line of their own.
 - `~~strikethrough~~`, rendered as `<del>`.
 - Task lists: `- [ ] todo` and `- [x] done`, rendered with a read-only checkbox.

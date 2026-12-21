@@ -21,7 +21,7 @@ fn valid_files_have_no_problems() {
 fn invalid_files_report_the_code_in_their_name() {
     let files = fixtures("invalid");
     // Guards against the test passing because the folder is empty.
-    assert!(files.len() >= 10, "expected at least 10 fixtures");
+    assert!(files.len() >= 14, "expected at least 14 fixtures");
     for (name, text) in files {
         let expected = &name[..5];
         let (_, problems) = check(&text);

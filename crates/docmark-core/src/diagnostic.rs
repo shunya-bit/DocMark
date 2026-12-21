@@ -41,11 +41,13 @@ pub enum Code {
     DM040,
     /// A block is empty: an empty column, a table with no rows at all, or a callout or quote without content (warning).
     DM050,
+    /// Valid DocMark that was almost certainly meant as Markdown (warning).
+    DM060,
 }
 
 impl Code {
     /// Every code, in order. A test keeps this in step with `spec/errors.md`.
-    pub const ALL: [Code; 12] = [
+    pub const ALL: [Code; 13] = [
         Code::DM001,
         Code::DM002,
         Code::DM003,
@@ -58,6 +60,7 @@ impl Code {
         Code::DM031,
         Code::DM040,
         Code::DM050,
+        Code::DM060,
     ];
 
     /// Look a code up by name, ignoring case: `"dm010"` finds `DM010`.
@@ -82,6 +85,7 @@ impl Code {
             Code::DM031 => "Missing or unknown callout type",
             Code::DM040 => "Link or image uses a blocked URL scheme (warning)",
             Code::DM050 => "Empty block (warning)",
+            Code::DM060 => "Looks like Markdown (warning)",
         }
     }
 
@@ -156,6 +160,16 @@ Fix: use an allowed URL."#
 no lines or no valid rows, or a callout or quote with no content. It is probably
 unfinished.
 Fix: add the missing content, or remove the block."#
+            }
+            Code::DM060 => {
+                r#"This is valid DocMark, but it looks like Markdown, and DocMark shows it differently.
+Markdown never reports mistakes, so these are easy to miss. Warned about:
+  ```rust ... ```      a Markdown code fence      -> :::code [lang="rust"] ... :::
+  |---|---|            a Markdown table row       -> wrap the table in :::table ... :::
+  ---, key: value, --- YAML front matter          -> @meta { key: "value" }
+  _text_ and __text__  Markdown emphasis          -> *text* (italic) and **text** (bold)
+Fix: use the DocMark form. To keep a literal underscore, write \_ or put the text in `code`.
+Code blocks and code spans are never checked, so Markdown can still be shown as an example."#
             }
         }
     }

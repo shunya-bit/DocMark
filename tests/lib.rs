@@ -117,6 +117,17 @@ pub const PIECES: &[&str] = &[
     ":::callout [type=\"tip\"]\n",
     ":::code\n",
     ":::columns\n",
+    "```",
+    "```rust",
+    "~~~",
+    "_a_",
+    "__b__",
+    " _c",
+    "d_ ",
+    "|---|---|",
+    "---\nkey: v\n---\n",
+    "> ```",
+    "\\_",
 ];
 
 /// A random document built from [`PIECES`].

@@ -1,0 +1,347 @@
+//! Markdown habits: text that is valid DocMark, but was almost certainly
+//! written as Markdown and so does not show what the author expects.
+//!
+//! Markdown never reports mistakes, so people paste Markdown into a `.dm`
+//! file and get odd output with no warning at all. This stage looks for the
+//! most common cases and reports them as warnings (`DM060`).
+//!
+//! It aims for **precision**: a warning should almost never be wrong, even if
+//! that means missing some cases. Raw blocks (`:::code`, `:::math`,
+//! `:::table`) and code spans are never inspected, so a document can still
+//! show Markdown as an example.
+
+use crate::ast::{Block, Document, Inline};
+use crate::diagnostic::{Code, Diagnostic};
+use crate::span::Span;
+
+/// Look for Markdown habits in a parsed document. `source` must be the text
+/// the document was parsed from.
+pub fn find_markdown_habits(source: &str, doc: &Document) -> Vec<Diagnostic> {
+    let mut found = Vec::new();
+    front_matter(source, doc, &mut found);
+    visit(source, &doc.blocks, &mut found);
+    found
+}
+
+fn warn(found: &mut Vec<Diagnostic>, message: String, start: u32, end: u32) {
+    found.push(Diagnostic::warning(
+        Code::DM060,
+        message,
+        Span::new(start, end),
+    ));
+}
+
+/// Walk the blocks that hold ordinary text, including nested ones.
+fn visit(source: &str, blocks: &[Block], found: &mut Vec<Diagnostic>) {
+    for block in blocks {
+        match block {
+            Block::Paragraph { span, inlines } => {
+                paragraph_lines(source, *span, found);
+                text_habits(source, inlines, found);
+            }
+            Block::Heading { inlines, .. } => text_habits(source, inlines, found),
+            Block::Table { headers, rows, .. } => {
+                for cell in headers.iter().chain(rows.iter().flatten()) {
+                    text_habits(source, cell, found);
+                }
+            }
+            Block::Callout { children, .. } | Block::Quote { children, .. } => {
+                visit(source, children, found);
+            }
+            Block::Columns { columns, .. } => {
+                for column in columns {
+                    visit(source, column, found);
+                }
+            }
+            Block::List { items, .. } => {
+                for item in items {
+                    visit(source, &item.children, found);
+                }
+            }
+            Block::Code { .. } | Block::Math { .. } | Block::Rule { .. } => {}
+        }
+    }
+}
+
+// ---------------------------------------------------------------------
+// Whole lines: code fences and table separator rows
+// ---------------------------------------------------------------------
+
+/// Check each source line of a paragraph. Each habit is reported once per
+/// paragraph, at the first line where it appears.
+fn paragraph_lines(source: &str, span: Span, found: &mut Vec<Diagnostic>) {
+    let text = &source[span.start as usize..span.end as usize];
+    let (mut fence_seen, mut table_seen) = (false, false);
+    let mut offset = span.start;
+    for raw in text.split('\n') {
+        // Lines inside a quote still carry their `>` markers in the source.
+        let (skipped, line) = strip_quote_markers(raw);
+        let trimmed = line.trim();
+        let lead = line.len() - line.trim_start().len();
+        let start = offset + (skipped + lead) as u32;
+        let end = start + trimmed.len() as u32;
+
+        if !fence_seen && is_code_fence(trimmed) {
+            fence_seen = true;
+            warn(
+                found,
+                "Markdown code fence: write :::code [lang=\"...\"] ... ::: instead".into(),
+                start,
+                end,
+            );
+        }
+        if !table_seen && is_table_separator(trimmed) {
+            table_seen = true;
+            warn(
+                found,
+                "Markdown table row: wrap the table in :::table ... ::: instead".into(),
+                start,
+                end,
+            );
+        }
+        offset += raw.len() as u32 + 1;
+    }
+}
+
+/// Remove leading `>` markers (and the spaces around them) from a line that
+/// sits inside a quote. Returns how many bytes were removed, and the rest.
+fn strip_quote_markers(line: &str) -> (usize, &str) {
+    let mut rest = line.trim_start();
+    if !rest.starts_with('>') {
+        return (0, line);
+    }
+    while let Some(after) = rest.strip_prefix('>') {
+        rest = after.trim_start();
+    }
+    (line.len() - rest.len(), rest)
+}
+
+/// ```` ``` ````, ```` ```rust ````, `~~~` or `~~~python` and nothing else.
+/// (A line like ```` ```code``` ```` is a one-line code span, not a fence.)
+fn is_code_fence(line: &str) -> bool {
+    for marker in ['`', '~'] {
+        let run = line.chars().take_while(|&c| c == marker).count();
+        if run >= 3 {
+            let info = &line[run..];
+            return info
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '+' | '#' | '.' | '-'));
+        }
+    }
+    false
+}
+
+/// A Markdown table separator such as `|---|---|`, `| :--- | ---: |` or
+/// `---|---`: pipes, dashes, colons and spaces only, with every cell a run
+/// of dashes optionally capped by colons.
+fn is_table_separator(line: &str) -> bool {
+    if !line.contains('|') || !line.contains('-') {
+        return false;
+    }
+    let mut cells = line.split('|').map(str::trim).filter(|c| !c.is_empty());
+    let mut any = false;
+    cells.all(|cell| {
+        any = true;
+        let cell = cell.strip_prefix(':').unwrap_or(cell);
+        let cell = cell.strip_suffix(':').unwrap_or(cell);
+        !cell.is_empty() && cell.chars().all(|c| c == '-')
+    }) && any
+}
+
+// ---------------------------------------------------------------------
+// YAML front matter
+// ---------------------------------------------------------------------
+
+/// `---`, some `key: value` lines (and perhaps YAML lists), then `---`, at
+/// the very top of the file. DocMark reads that as a rule, some paragraphs
+/// and lists, and another rule.
+fn front_matter(source: &str, doc: &Document, found: &mut Vec<Diagnostic>) {
+    let blocks = doc.blocks.as_slice();
+    let Some(Block::Rule { span: open }) = blocks.first() else {
+        return;
+    };
+    // Nothing but blank lines (and an invisible BOM) may come before it.
+    let before = source[..open.start as usize].trim_start_matches('\u{feff}');
+    if !before.trim().is_empty() {
+        return;
+    }
+    // The closing rule, and what sits between the two.
+    let Some(close) = blocks[1..]
+        .iter()
+        .position(|block| matches!(block, Block::Rule { .. }))
+    else {
+        return;
+    };
+    let between = &blocks[1..=close];
+    let text_of = |span: &Span| &source[span.start as usize..span.end as usize];
+    // The first thing must be a paragraph that starts with a `key:` line.
+    let Some(Block::Paragraph { span: first, .. }) = between.first() else {
+        return;
+    };
+    if !text_of(first).lines().next().is_some_and(is_yaml_key_line) {
+        return;
+    }
+    // Everything between must look like YAML: key lines, or lists.
+    let looks_like_yaml = between.iter().all(|block| match block {
+        Block::Paragraph { span, .. } => text_of(span).lines().all(is_yaml_line),
+        Block::List { .. } | Block::Rule { .. } => true,
+        _ => false,
+    });
+    if looks_like_yaml {
+        warn(
+            found,
+            "YAML front matter: use @meta { key: \"value\" } at the top instead".into(),
+            open.start,
+            open.end,
+        );
+    }
+}
+
+/// `key: value` or `key:` with a simple key.
+fn is_yaml_key_line(line: &str) -> bool {
+    let Some((key, rest)) = line.trim_end().split_once(':') else {
+        return false;
+    };
+    !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && (rest.is_empty() || rest.starts_with(' '))
+}
+
+/// A line that can appear in simple YAML: a key line, or an indented or
+/// list continuation line.
+fn is_yaml_line(line: &str) -> bool {
+    line.starts_with(' ') || line.starts_with("- ") || is_yaml_key_line(line)
+}
+
+// ---------------------------------------------------------------------
+// _italic_ and __bold__
+// ---------------------------------------------------------------------
+
+/// Look in the plain text of inline nodes (never in code) for `_text_` and
+/// `__text__`, which are emphasis in Markdown but plain text in DocMark.
+fn text_habits(source: &str, inlines: &[Inline], found: &mut Vec<Diagnostic>) {
+    for inline in inlines {
+        match inline {
+            Inline::Text { span, .. } => {
+                let raw = &source[span.start as usize..span.end as usize];
+                for (start, end, run) in underscore_emphasis(raw) {
+                    let shown: String = raw[start..end].chars().take(30).collect();
+                    let advice = if run == 1 {
+                        "*text* for italic"
+                    } else {
+                        "**text** for bold"
+                    };
+                    let message = format!("`{shown}` is plain text in DocMark: use {advice}");
+                    warn(
+                        found,
+                        message,
+                        span.start + start as u32,
+                        span.start + end as u32,
+                    );
+                }
+            }
+            Inline::Bold { children, .. }
+            | Inline::Italic { children, .. }
+            | Inline::Strike { children, .. } => text_habits(source, children, found),
+            Inline::Link { label, .. } => text_habits(source, label, found),
+            Inline::Code { .. } | Inline::Image { .. } => {}
+        }
+    }
+}
+
+/// Find `_text_` and `__text__` in a piece of source text. Returns
+/// `(start, end, underscores)` for each, with `end` after the closing
+/// underscores. An opening mark must follow a space or an opening bracket
+/// or quote, so `snake_case_names` and `a_b_c` are never matched, and an
+/// escaped underscore (`\_`) is skipped.
+fn underscore_emphasis(raw: &str) -> Vec<(usize, usize, usize)> {
+    let bytes = raw.as_bytes();
+    let mut found = Vec::new();
+    // Once a search for a closing mark of length N fails on a line, later
+    // marks on that line cannot succeed either: this keeps the scan linear.
+    let mut no_close = [false; 3];
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 2,
+            b'\n' => {
+                no_close = [false; 3];
+                i += 1;
+            }
+            b'_' => {
+                let start = i;
+                while i < bytes.len() && bytes[i] == b'_' {
+                    i += 1;
+                }
+                let run = i - start;
+                let opens = (run == 1 || run == 2)
+                    && is_opening_boundary(raw[..start].chars().next_back())
+                    && raw[i..].chars().next().is_some_and(|c| !c.is_whitespace());
+                if opens && !no_close[run] {
+                    match closing_underscores(raw, i, run) {
+                        Some(close) => {
+                            found.push((start, close + run, run));
+                            i = close + run;
+                        }
+                        None => no_close[run] = true,
+                    }
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    found
+}
+
+/// May an opening mark come right after this character (or the start)?
+fn is_opening_boundary(before: Option<char>) -> bool {
+    match before {
+        None => true,
+        Some(c) => c.is_whitespace() || matches!(c, '(' | '[' | '{' | '"' | '\'' | '*'),
+    }
+}
+
+/// May a closing mark come right before this character (or the end)?
+fn is_closing_boundary(after: Option<char>) -> bool {
+    match after {
+        None => true,
+        Some(c) => {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    ')' | ']' | '}' | '"' | '\'' | '.' | ',' | ';' | ':' | '!' | '?' | '*'
+                )
+        }
+    }
+}
+
+/// The start of the closing mark for an opener of `run` underscores whose
+/// content begins at `from`, on the same line.
+fn closing_underscores(raw: &str, from: usize, run: usize) -> Option<usize> {
+    let bytes = raw.as_bytes();
+    let mut j = from;
+    while j < bytes.len() {
+        match bytes[j] {
+            b'\n' => return None,
+            b'\\' => j += 2,
+            b'_' => {
+                let start = j;
+                while j < bytes.len() && bytes[j] == b'_' {
+                    j += 1;
+                }
+                let touches_text = raw[..start]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| !c.is_whitespace());
+                if j - start == run && touches_text && is_closing_boundary(raw[j..].chars().next())
+                {
+                    return Some(start);
+                }
+            }
+            _ => j += 1,
+        }
+    }
+    None
+}

@@ -66,6 +66,11 @@ syntax reference. The compiler lists every `match` that needs the new arm.
 `check_inline_markers` in `tests/lib.rs`, so the random tests verify it. In tests, build expected nodes with the
 helpers in `tests/lib.rs` (`text`, `bold`, ...) and compare parsed ones through `strip`, which removes positions.
 
+**Add a Markdown habit warning.** Habits live in `habits.rs`. A warning must be right almost every time, so write the
+tests in both directions in `tests/suite/habits_tests.rs`: text that is flagged, and a longer list of look-alikes that
+must *not* be. Never inspect raw blocks or code spans, keep the scan linear, and list the habit in the `DM060`
+explanation in `diagnostic.rs` and in `docs/syntax.md`.
+
 **Change the HTML output.** Refresh the golden files with `UPDATE_GOLDEN=1 cargo test --test html`, then read the
 diff of `tests/valid/*.html` before committing: it is the exact change users will see.
 
