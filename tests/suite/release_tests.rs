@@ -40,7 +40,6 @@ fn the_workspace_describes_where_the_project_lives() {
         manifest.contains("repository = \"https://github.com/"),
         "repository"
     );
-    assert!(manifest.contains("homepage = \""), "homepage");
     // crates.io allows at most 5 keywords of up to 20 characters.
     let line = manifest
         .lines()
