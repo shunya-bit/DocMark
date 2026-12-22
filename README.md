@@ -4,8 +4,8 @@ A document format (`.dm`) and compiler written in Rust.
 
 ## Status
 
-Milestone 4 of 6 is done (plus a round of core syntax and stability work): DocMark can **read, validate and
-render** `.dm` files, and there is a `docmark` command-line program.
+DocMark is an **early preview**, not released yet: it can **read, validate and render** `.dm` files, and there is a
+`docmark` command-line program. The plan to the first release, and beyond, is in [`docs/roadmap.md`](docs/roadmap.md).
 
 | Done | Not yet |
 |------|---------|
@@ -63,6 +63,7 @@ can wrap a shorter one.
 |------|-----|
 | [`docs/syntax.md`](docs/syntax.md) | Every construct, with examples, and a guide for people coming from Markdown |
 | [`docs/ast.md`](docs/ast.md) | The JSON document tree, node by node |
+| [`docs/roadmap.md`](docs/roadmap.md) | Where the project is, and the plan |
 | [`spec/grammar.ebnf`](spec/grammar.ebnf) | The formal grammar |
 | [`spec/errors.md`](spec/errors.md) | Every error code (or run `docmark explain DM010`) |
 | [`spec/html.md`](spec/html.md) | How blocks become HTML, and the security rules |

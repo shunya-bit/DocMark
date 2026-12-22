@@ -82,3 +82,7 @@ path = "suite/core_syntax_tests.rs"
 [[test]]
 name = "habits"
 path = "suite/habits_tests.rs"
+
+[[test]]
+name = "release"
+path = "suite/release_tests.rs"

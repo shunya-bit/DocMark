@@ -16,6 +16,9 @@ All notable changes are listed here. DocMark is pre-1.0, so the syntax and the J
   refused. They name another server, and on a page opened from a Windows file they can contact a network share.
 
 ### Added
+- Package metadata for crates.io (description, repository, keywords, categories), a README and LICENSE inside each crate,
+  and a version on the CLI's dependency on the core; `tests/suite/release_tests.rs` keeps them correct.
+- `docs/roadmap.md`: the plan, what is done, and the decisions made so far.
 - Warning `DM060` for Markdown habits that silently render wrongly: ```` ``` ```` code fences, `|---|` table rows outside a
   table, YAML front matter, and `_italic_` / `__bold__`. It aims for precision: code is never checked, and identifiers
   such as `snake_case_names` are left alone. `docmark explain DM060` lists them.

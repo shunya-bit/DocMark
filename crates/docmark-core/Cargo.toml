@@ -1,9 +1,15 @@
 # The engine. Keep dependencies minimal so it also compiles to WASM.
 [package]
 name = "docmark-core"
+description = "Parser, validator and safe HTML renderer for DocMark (.dm) documents, with exact source positions and stable error codes."
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories = ["parser-implementations", "text-processing"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

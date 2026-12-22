@@ -7,3 +7,6 @@ members = ["crates/docmark-core", "crates/docmark-cli", "tests"]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+repository = "https://github.com/shunya-bit/DocMark"
+homepage = "https://github.com/shunya-bit/DocMark"
+keywords = ["markup", "document", "parser", "markdown", "documentation"]

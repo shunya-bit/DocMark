@@ -24,6 +24,8 @@ the whole tree, and the renderers only read the tree. The CLI is a thin layer ov
 | `tests/valid/`, `tests/invalid/` | Fixture files (see below) |
 | `spec/`, `docs/` | Grammar, error codes, output rules, syntax reference |
 
+The plan and the order of work are in [`docs/roadmap.md`](docs/roadmap.md); please check it before starting something big.
+
 ## Before every commit
 
 ```bash

@@ -3,9 +3,15 @@
 # src/main.rs is only a thin wrapper.
 [package]
 name = "docmark-cli"
+description = "The docmark command: check, render to HTML and inspect DocMark (.dm) documents."
+readme = "README.md"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories = ["command-line-utilities", "text-processing"]
 
 [lib]
 name = "docmark_cli"
@@ -16,5 +22,6 @@ name = "docmark"
 path = "src/main.rs"
 
 [dependencies]
-docmark-core = { path = "../docmark-core" }
+# `path` is used inside this repository, `version` once published (keep it equal to the workspace version).
+docmark-core = { path = "../docmark-core", version = "0.1.0" }
 serde_json = "1"   # for `docmark ast`
