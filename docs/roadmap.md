@@ -38,6 +38,52 @@ DocMark is an early preview: not released yet, but working and tested.
 | Automation | CI on Linux, macOS and Windows, plus a WebAssembly build check |
 | Packaging | Crate metadata, per-crate README and LICENSE; the core crate packages and builds (step 1.1) |
 
+## Two products
+
+DocMark is released as two separate products that share one repository.
+
+| | **DocMark** (the format and its tools) | **DocMark Studio** (the desktop app) |
+|---|---|---|
+| What | The `.dm` format with its written specification, and the tools that work with it | A notes app for writing and linking `.dm` notes |
+| Parts | The Rust library, the `docmark` command, the language server for every editor, the browser playground, the workspace and nurallink libraries | Editor, live preview, file tree, search, backlinks, graph |
+| Users | Writers using any editor, developers, CI pipelines, other programs | People who want a ready-made notes app |
+| Released as | crates.io, plain downloads, package managers | Installers for each system |
+| Comes first | Yes: 0.1.0, 0.2, 0.3 | After the format, the workspace library and the language server exist (phase 4) |
+
+* DocMark Studio **depends on** DocMark; DocMark never depends on Studio. Someone can use DocMark forever without Studio.
+* The two have **separate version numbers**, and each Studio release says which DocMark version it needs.
+* They are **not released on the same day**: the format ships first.
+* Studio lives in the same repository, in its own folder (proposed: `studio/`), so a format change and the Studio change
+  that needs it can ship together. If Studio grows large, it can be split out later.
+* DocMark is a document format, like Markdown, not a programming language: it has a grammar and a specification, but
+  nothing is compiled and run.
+
+## How things are released
+
+| Piece | What a user gets | Where | When |
+|-------|------------------|-------|------|
+| `docmark-core` | A library for Rust programmers | crates.io | step 1.6 |
+| `docmark` command | One executable file | GitHub Releases, `cargo install`, later package managers | steps 1.4 and 1.6 |
+| Language server | One executable, or a `docmark lsp` command | with the command | step 3.4 |
+| Browser playground | A web page, nothing to install | GitHub Pages | step 3.5 |
+| DocMark Studio | An installer for each system | GitHub Releases | phase 4 |
+
+**Installing without Rust.** `cargo install` only works where Rust is installed, so a release must offer more:
+1. **Download** the program from the GitHub Releases page, unpack it and run it (the first thing the README should show).
+2. A short **installer script** that downloads the right file and checks its SHA-256 checksum.
+3. `cargo install docmark-cli` for people who have Rust.
+4. **Package managers** later: Homebrew, winget, Scoop.
+5. The **playground** in a browser, with nothing to install.
+
+For the command, the Linux build uses musl, which makes it self-contained so it runs on any distribution. Each release
+carries `checksums.txt`.
+
+**DocMark Studio installers** (built with Tauri): `.msi` and a setup `.exe` for Windows, `.dmg` for macOS (Intel and Apple
+Silicon), and `.deb`, `.rpm` and `.AppImage` for Linux. Our CI already runs on all three systems, so one run can build
+them all. Signing is the only part that costs money: Apple signing and notarization (about $99 a year) and a Windows code
+signing certificate. Without them the app works, but users see a security warning on first launch, and the release notes
+must say so. None of this is needed for 0.1.0.
+
 ## Phase 1: release 0.1.0 (early preview)
 
 A first public release. It promises nothing stable: the syntax and the JSON may still change (see the changelog).
@@ -45,7 +91,7 @@ A first public release. It promises nothing stable: the syntax and the JSON may 
 | Step | What | Done when |
 |------|------|-----------|
 | **1.1** | **Package metadata.** Description, repository, keywords, per-crate README and LICENSE, a version on the CLI's dependency, and a test that keeps all of it true. | `cargo package` builds the core from its packaged copy, and the CLI too once the core is published. *(Done.)* |
-| 1.2 | **Blocks inside list items**: code, math, tables, callouts and quotes under an item. Design the indentation rule first. | Examples in the syntax reference render correctly, there are tests both ways, and hostile input is still handled. |
+| 1.2 | **Blocks inside list items**: code, math, tables, callouts and quotes under an item. The design note [`docs/design/list-item-blocks.md`](design/list-item-blocks.md) is reviewed first. | Examples in the syntax reference render correctly, there are tests both ways, and hostile input is still handled. *(Design note under review.)* |
 | 1.3 | **A real-use pass.** Write the project's own README and a small docs folder in DocMark, and hand-convert several real Markdown documents. Record every problem. | Every problem found is fixed or consciously deferred in this document. |
 | 1.4 | **Release pipeline.** Pushing a version tag builds `docmark` for Linux, macOS and Windows, with SHA-256 checksums, onto a GitHub Release. | A test run produces downloads whose checksums verify. |
 | 1.5 | **Repository and user documentation.** Install instructions, GitHub's private vulnerability reporting (the security policy relies on it), issue templates. | A newcomer can install and try DocMark from the README alone. |
@@ -71,7 +117,7 @@ A first public release. It promises nothing stable: the syntax and the JSON may 
 | 3.4 | **`docmark-lsp`**: live errors, outline, go to definition, hover, completion for `[[`, rename, references. Handles the UTF-16 positions that LSP clients use. |
 | 3.5 | WebAssembly build and a browser **playground**. |
 
-## Phase 4: the desktop app
+## Phase 4: DocMark Studio (the desktop app)
 
 Built with Tauri (Rust plus a web interface) and a CodeMirror editor. It calls the workspace library directly, while
 other editors use the language server.
@@ -107,3 +153,6 @@ These were made on your behalf to keep the plan moving. Say so if you want any o
 | The app uses the workspace library directly; the language server is for other editors | One engine, no work done twice. |
 | No VS Code extension for now | The language server serves other editors; VS Code needs a small wrapper that can be added later. |
 | nurallink syntax is decided in step 3.1, not before | It affects the grammar and the JSON, so it gets its own reviewed design. |
+| The app is called **DocMark Studio** *(your decision)* | The format keeps the name DocMark; the app gets its own brand for installers and the website. |
+| Studio lives in the **same repository** *(your decision)* | A format change and the Studio change that needs it can ship together. |
+| The format and Studio are **not released on the same day** *(your decision)*, and have separate version numbers | The format ships first; Studio follows when it is ready. |

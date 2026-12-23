@@ -25,6 +25,7 @@ the whole tree, and the renderers only read the tree. The CLI is a thin layer ov
 | `spec/`, `docs/` | Grammar, error codes, output rules, syntax reference |
 
 The plan and the order of work are in [`docs/roadmap.md`](docs/roadmap.md); please check it before starting something big.
+Bigger changes get a short design note in `docs/design/` first, which is reviewed before any code is written.
 
 ## Before every commit
 
