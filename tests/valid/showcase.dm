@@ -31,6 +31,18 @@ Callouts hold **any** blocks, even lists:
 Careful: unclosed blocks are reported with the line they started on.
 :::
 
+### Steps with code
+
+1. Install the tool:
+
+   :::code [lang="bash"]
+   cargo install docmark-cli
+   :::
+
+2. Check your documents.
+
+   > Warnings do not fail the check unless you ask.
+
 ### A quote
 
 > Good documentation is part of the product.

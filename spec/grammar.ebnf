@@ -71,14 +71,19 @@ quote       = ">" , [ " " ] , text , newline , { ">" , [ " " ] , text , newline 
 list        = item , { item } ;
 item        = ( "-" | "*" | digit , { digit } , "." ) , " " , [ task ] , text , newline ;
 task        = ( "[ ]" | "[x]" | "[X]" ) , ( " " | end of text ) ;   (* a task item; otherwise ordinary *)
-(* An item is its first line plus any plain-text lines directly below it that are
-   indented more than its marker (continuation lines, joined with newlines).
-   A list item that starts 2 or more spaces deeper than the previous item starts
-   a nested list. Switching between bullets and numbers
-   at one level starts a new list. A blank line ends the list.
-   Nesting beyond 32 levels is reported (DM012) and the item becomes a sibling.
-   A block or quote nested beyond 32 levels is also reported (DM012); its text is
-   kept as code or a paragraph, and its closing line is still consumed. *)
+(* The first line of an item is plain text (no blocks start on the marker line).
+   The BODY of an item is every following line that is indented more than the marker
+   (a line that starts a nested list needs 2 more spaces), together with the blank lines
+   between them. The body ends at the first non-blank line that is not indented deeper.
+   Tabs are not indentation. The indentation of the body's first line is removed from all
+   its lines. Plain-text lines directly after the marker line continue its text (joined
+   with newlines); the rest of the body is read as blocks, exactly like the content of a
+   callout, so an item can hold paragraphs, nested lists, fences, quotes, headings and
+   rules. Blank lines between two items of the same kind keep one list.
+   Switching between bullets and numbers at one level starts a new list.
+   Items and blocks nested beyond 32 levels are reported (DM012) and their text is kept
+   as one paragraph. A block or quote nested beyond 32 levels is also reported (DM012);
+   its text is kept as code or a paragraph, and its closing line is still consumed. *)
 
 paragraph   = text , newline , { text , newline } ;
 

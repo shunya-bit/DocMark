@@ -16,6 +16,9 @@ All notable changes are listed here. DocMark is pre-1.0, so the syntax and the J
   refused. They name another server, and on a page opened from a Windows file they can contact a network share.
 
 ### Added
+- **Blocks inside list items**: an item can hold more paragraphs, nested lists, code, math, tables, callouts, columns, quotes,
+  headings and rules, written indented under the marker. See the "Blocks inside list items" part of `docs/syntax.md`.
+  Items with several paragraphs render all of them in `<p>`.
 - Package metadata for crates.io (description, repository, keywords, categories), a README and LICENSE inside each crate,
   and a version on the CLI's dependency on the core; `tests/suite/release_tests.rs` keeps them correct.
 - `docs/roadmap.md`: the plan, what is done, and the decisions made so far.
@@ -37,6 +40,9 @@ All notable changes are listed here. DocMark is pre-1.0, so the syntax and the J
 - `#![warn(missing_docs)]` in the core: every public item is documented.
 
 ### Changed
+- **A blank line between two items of the same list no longer splits it into two lists**, and indented text after a blank
+  line now stays in the item instead of leaving the list. Indented fences, quotes, headings and rules under an item used to
+  show as literal text; they are now real blocks.
 - `@meta{` and `@meta   {` are accepted (before, they silently became a paragraph).
 - Callouts carry `role="note"`; the default stylesheet has print rules.
 - The standalone page's security policy now allows images (`img-src *`) and nothing else new.

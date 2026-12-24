@@ -35,7 +35,7 @@ It is **not frozen yet**: the layout may still change before version 1.0 (see th
 | `rule` | `span` |
 
 A list item is `{ "checked": null | true | false, "children": [blocks], "span": {...} }`. `checked` is `null` for an ordinary
-item and `true` or `false` for a task item. The first child is the item's own text (a `paragraph`); nested lists follow it.
+item and `true` or `false` for a task item. The first child is the item's own text (a `paragraph`); after it come the item's other blocks (more paragraphs, nested lists, code, quotes, ...).
 
 ## Inlines
 

@@ -28,7 +28,7 @@ DocMark is an early preview: not released yet, but working and tested.
 
 | Area | State |
 |------|-------|
-| Language | Headings with ids, paragraphs, bold, italic, strikethrough, code spans, links, images, lists (nested, wrapped, tasks), quotes, rules, tables with alignment, callouts, columns, code and math blocks, `@meta` header |
+| Language | Headings with ids, paragraphs, bold, italic, strikethrough, code spans, links, images, lists (nested, wrapped, tasks, and holding any block), quotes, rules, tables with alignment, callouts, columns, code and math blocks, `@meta` header |
 | Engine | Lexer, block parser, inline parser with exact source spans, validator, safe HTML renderer. Always returns a document, even with errors |
 | Diagnostics | 13 stable error codes with exact line and column, `docmark explain`, warnings for Markdown habits (`DM060`) |
 | Safety | No raw HTML, everything escaped, only safe link and image targets, a content security policy on standalone pages, bounded nesting, link length and file size |
@@ -91,7 +91,7 @@ A first public release. It promises nothing stable: the syntax and the JSON may 
 | Step | What | Done when |
 |------|------|-----------|
 | **1.1** | **Package metadata.** Description, repository, keywords, per-crate README and LICENSE, a version on the CLI's dependency, and a test that keeps all of it true. | `cargo package` builds the core from its packaged copy, and the CLI too once the core is published. *(Done.)* |
-| 1.2 | **Blocks inside list items**: code, math, tables, callouts and quotes under an item. The design note [`docs/design/list-item-blocks.md`](design/list-item-blocks.md) is reviewed first. | Examples in the syntax reference render correctly, there are tests both ways, and hostile input is still handled. *(Design note under review.)* |
+| **1.2** | **Blocks inside list items**: code, math, tables, callouts and quotes under an item. The design note [`docs/design/list-item-blocks.md`](design/list-item-blocks.md) was reviewed first. | Examples in the syntax reference render correctly, there are tests both ways, and hostile input is still handled. *(Done.)* |
 | 1.3 | **A real-use pass.** Write the project's own README and a small docs folder in DocMark, and hand-convert several real Markdown documents. Record every problem. | Every problem found is fixed or consciously deferred in this document. |
 | 1.4 | **Release pipeline.** Pushing a version tag builds `docmark` for Linux, macOS and Windows, with SHA-256 checksums, onto a GitHub Release. | A test run produces downloads whose checksums verify. |
 | 1.5 | **Repository and user documentation.** Install instructions, GitHub's private vulnerability reporting (the security policy relies on it), issue templates. | A newcomer can install and try DocMark from the README alone. |

@@ -9,13 +9,13 @@ DocMark is an **early preview**, not released yet: it can **read, validate and r
 
 | Done | Not yet |
 |------|---------|
-| Lexer, block parser, inline parser (every node has an exact source span) | Code, quotes and other blocks inside list items |
+| Lexer, block parser, inline parser (every node has an exact source span) | Real-world trial documents (step 1.3) |
 | Document tree (AST), printable as JSON | Markdown importer (`docmark import`) |
 | Errors with stable codes and exact line and column, plus warnings for Markdown habits | Formatter (`docmark fmt`) |
 | Validator (duplicate ids, blocked links at the exact link, empty blocks) | WebAssembly build and browser demo |
 | HTML output: escaped, unsafe links and images blocked | Language server (editor support) |
 | CLI: `check`, `html`, `ast`, `explain` | Footnotes, inline math, automatic heading ids |
-| Quotes, images, table alignment, wrapped list items | |
+| Quotes, images, table alignment, blocks inside list items | |
 | Horizontal rules, `~~strikethrough~~`, task lists | |
 
 ## What a `.dm` file looks like

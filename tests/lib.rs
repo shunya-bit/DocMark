@@ -128,6 +128,15 @@ pub const PIECES: &[&str] = &[
     "---\nkey: v\n---\n",
     "> ```",
     "\\_",
+    "- a\n  :::code\n  x\n  :::\n",
+    "  > q\n",
+    "\n  para\n",
+    "1. ",
+    "  - ",
+    "- [x] ",
+    "  # h\n",
+    "  ---\n",
+    "   :::callout [type=\"tip\"]\n",
 ];
 
 /// A random document built from [`PIECES`].

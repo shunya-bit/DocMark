@@ -86,3 +86,7 @@ path = "suite/habits_tests.rs"
 [[test]]
 name = "release"
 path = "suite/release_tests.rs"
+
+[[test]]
+name = "list_blocks"
+path = "suite/list_blocks_tests.rs"

@@ -104,7 +104,7 @@ impl<'a> Parser<'a> {
                 });
             }
             LineKind::ListItem { ordered, .. } => {
-                let list = self.list(line.indent, ordered, 0);
+                let list = self.list(line.indent, ordered);
                 out.push(list);
             }
             LineKind::FenceOpen {
@@ -205,16 +205,24 @@ impl<'a> Parser<'a> {
             return;
         }
 
-        // Parse the inside with fresh state, then put the outer state back.
-        let outer_lines = std::mem::replace(&mut self.lines, inner);
+        let children = self.parse_nested(inner);
+        out.push(Block::Quote { children, span });
+    }
+
+    /// Parse some lines as a small document of their own, with fresh state,
+    /// then put the outer state back. Quotes and list items use this: the
+    /// lines were labelled again after removing their markers or indentation,
+    /// so they point at the real bytes of the file.
+    fn parse_nested(&mut self, lines: Vec<Line>) -> Vec<Block> {
+        let outer_lines = std::mem::replace(&mut self.lines, lines);
         let outer_pos = std::mem::replace(&mut self.pos, 0);
         let outer_fences = std::mem::take(&mut self.fences);
         let outer_splitting = std::mem::replace(&mut self.splitting, false);
         self.depth_base += outer_fences.len() + 1;
 
-        let mut children = Vec::new();
+        let mut blocks = Vec::new();
         while self.pos < self.lines.len() {
-            self.block(&mut children);
+            self.block(&mut blocks);
         }
 
         self.depth_base -= outer_fences.len() + 1;
@@ -222,15 +230,28 @@ impl<'a> Parser<'a> {
         self.splitting = outer_splitting;
         self.pos = outer_pos;
         self.lines = outer_lines;
-        out.push(Block::Quote { children, span });
+        blocks
     }
 
-    /// A run of items at one indent. Items 2+ spaces deeper are nested.
-    fn list(&mut self, indent: u32, ordered: bool, depth: usize) -> Block {
+    /// A run of items at one indent. Each item's *body* (the lines indented
+    /// deeper than its marker) is read as blocks, so an item can hold more
+    /// paragraphs, code, quotes, nested lists and so on.
+    fn list(&mut self, indent: u32, ordered: bool) -> Block {
         let mut span = self.lines[self.pos].span;
         let mut items: Vec<ListItem> = Vec::new();
 
         while let Some(line) = self.peek() {
+            // A blank line between items keeps the list together, if another
+            // item of this list follows it.
+            if line.kind == LineKind::Blank {
+                match self.next_non_blank(self.pos) {
+                    Some(next) if self.continues_list(self.lines[next], indent, ordered) => {
+                        self.pos = next;
+                        continue;
+                    }
+                    _ => break,
+                }
+            }
             let LineKind::ListItem {
                 ordered: kind,
                 text,
@@ -238,53 +259,44 @@ impl<'a> Parser<'a> {
             else {
                 break;
             };
-            let wants_deeper = line.indent >= indent + 2;
-            if wants_deeper && depth >= MAX_DEPTH {
-                // The item cannot nest further, so it becomes a sibling.
-                self.error(Code::DM012, "Lists are nested too deeply", line.span);
-            }
-            if wants_deeper && depth < MAX_DEPTH {
-                let nested = self.list(line.indent, kind, depth + 1);
-                if let Block::List { span: inner, .. } = &nested {
-                    span = span.merge(*inner);
-                    if let Some(item) = items.last_mut() {
-                        item.span = item.span.merge(*inner);
-                    }
-                }
-                if let Some(item) = items.last_mut() {
-                    item.children.push(nested);
-                }
-                continue;
-            }
             // A dedent, or a switch between bullets and numbers, ends it.
             if line.indent < indent || kind != ordered {
                 break;
             }
             self.pos += 1;
-            span = span.merge(line.span);
             let mut item_span = line.span;
             // `- [ ]` and `- [x]` make a task item.
             let (checked, text) = self.task_marker(text);
-            // Plain lines indented deeper than the marker continue the item.
+
+            let body = self.item_body(line.indent);
+            // Plain lines straight after the marker line continue its text.
             let mut text_span = text;
             let mut pieces = vec![text];
-            while let Some(next) = self.peek() {
-                if next.kind != LineKind::Text || next.indent <= line.indent {
-                    break;
-                }
-                self.pos += 1;
-                span = span.merge(next.span);
-                item_span = item_span.merge(next.span);
+            let continuing = body
+                .iter()
+                .take_while(|l| matches!(l.kind, LineKind::Text | LineKind::ColumnBreak))
+                .count();
+            for next in &body[..continuing] {
                 text_span = text_span.merge(next.span);
                 pieces.push(next.span);
             }
+            let mut children = vec![Block::Paragraph {
+                inlines: self.inlines_of_lines(&pieces),
+                span: text_span,
+            }];
+            // Everything else in the body is read as blocks.
+            if let Some(last) = body.last() {
+                item_span = item_span.merge(last.span);
+            }
+            let rest = body[continuing..].to_vec();
+            if !rest.is_empty() {
+                children.extend(self.item_blocks(rest));
+            }
+            span = span.merge(item_span);
             items.push(ListItem {
                 checked,
                 span: item_span,
-                children: vec![Block::Paragraph {
-                    inlines: self.inlines_of_lines(&pieces),
-                    span: text_span,
-                }],
+                children,
             });
         }
         Block::List {
@@ -292,6 +304,94 @@ impl<'a> Parser<'a> {
             items,
             span,
         }
+    }
+
+    /// Take the body of an item whose marker has indent `item_indent`: the
+    /// lines after the marker line that are indented deeper (a nested list
+    /// item needs 2 more), plus the blank lines between them. The lines are
+    /// cut by the indentation of the first one and labelled again.
+    fn item_body(&mut self, item_indent: u32) -> Vec<Line> {
+        let belongs = |line: &Line| match line.kind {
+            LineKind::ListItem { .. } => line.indent >= item_indent + 2,
+            LineKind::Text => line.indent > item_indent,
+            _ => false,
+        };
+        let start = self.pos;
+        let mut end = start;
+        let mut probe = start;
+        while probe < self.lines.len() {
+            let line = self.lines[probe];
+            if line.kind == LineKind::Blank {
+                // Blank lines belong only if a line of the body follows them.
+                match self.next_non_blank(probe) {
+                    Some(next) if belongs(&self.lines[next]) => {
+                        probe = next;
+                        continue;
+                    }
+                    _ => break,
+                }
+            }
+            if !belongs(&line) {
+                break;
+            }
+            probe += 1;
+            end = probe;
+        }
+        self.pos = end;
+
+        // Cut every line by the indentation of the first non-blank one.
+        let Some(first) = self.lines[start..end]
+            .iter()
+            .find(|l| l.kind != LineKind::Blank)
+            .map(|l| l.indent)
+        else {
+            return Vec::new();
+        };
+        self.lines[start..end]
+            .iter()
+            .map(|line| {
+                let cut = if line.kind == LineKind::Blank {
+                    0
+                } else {
+                    line.indent.min(first)
+                };
+                lex_line(
+                    self.source,
+                    (line.span.start + cut) as usize,
+                    line.span.end as usize,
+                )
+            })
+            .collect()
+    }
+
+    /// Read the lines of an item's body as blocks. Past the nesting limit
+    /// the text is kept as one paragraph, so nothing is lost or leaks out.
+    fn item_blocks(&mut self, lines: Vec<Line>) -> Vec<Block> {
+        if self.depth_base + self.fences.len() >= MAX_DEPTH {
+            let shown: Vec<Span> = lines
+                .iter()
+                .filter(|l| l.kind != LineKind::Blank)
+                .map(|l| l.span)
+                .collect();
+            let span = shown.iter().fold(shown[0], |all, &s| all.merge(s));
+            self.error(Code::DM012, "List items are nested too deeply", span);
+            return vec![Block::Paragraph {
+                inlines: self.inlines_of_lines(&shown),
+                span,
+            }];
+        }
+        self.parse_nested(lines)
+    }
+
+    /// Does `line` start another item of the list at `indent`?
+    fn continues_list(&self, line: Line, indent: u32, ordered: bool) -> bool {
+        matches!(line.kind, LineKind::ListItem { ordered: kind, .. } if kind == ordered)
+            && line.indent >= indent
+    }
+
+    /// The index of the first line at or after `from` that is not blank.
+    fn next_non_blank(&self, from: usize) -> Option<usize> {
+        (from..self.lines.len()).find(|&i| self.lines[i].kind != LineKind::Blank)
     }
 
     /// Look for a task marker (`[ ]`, `[x]` or `[X]`, then a space or the end)

@@ -254,14 +254,23 @@ fn block(out: &mut String, item: &Block) {
                     }
                     None => out.push_str("<li>"),
                 }
+                // An item with several paragraphs shows all of them in <p>;
+                // otherwise its own text stands without a wrapper (a tight list).
+                let loose = item
+                    .children
+                    .iter()
+                    .filter(|part| matches!(part, Block::Paragraph { .. }))
+                    .count()
+                    > 1;
                 for (index, part) in item.children.iter().enumerate() {
                     match part {
-                        // Tight list: the item's own text has no <p> wrapper.
-                        Block::Paragraph { inlines, .. } if index == 0 => {
+                        Block::Paragraph { inlines, .. } if index == 0 && !loose => {
                             inline_list(out, inlines);
                         }
                         other => {
-                            out.push('\n');
+                            if !out.ends_with('\n') {
+                                out.push('\n');
+                            }
                             block(out, other);
                         }
                     }

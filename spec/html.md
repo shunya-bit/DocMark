@@ -14,7 +14,7 @@ returns a complete page. Output is deterministic: the same document always gives
 | `[label](url)`             | `<a href="url">label</a>` if the URL is allowed, otherwise just `label` |
 | `> quote`                  | `<blockquote>` holding the quote's blocks |
 | `![alt](url)`              | `<img src alt loading="lazy" referrerpolicy="no-referrer">` if the URL is allowed, otherwise just the alt text |
-| `- a` / `1. a`             | `<ul>` / `<ol>` with `<li>`; an item's own text has no `<p>` |
+| `- a` / `1. a`             | `<ul>` / `<ol>` with `<li>`; an item's own text has no `<p>`, unless the item has several paragraphs, in which case all of them are in `<p>`. Blocks inside an item follow its text. |
 | `- [ ] a` / `- [x] a`      | `<li class="dm-task">` with a read-only `<input type="checkbox" disabled>` (plus `checked` when done) before the text |
 | `:::code [lang file]`      | `<figure class="dm-code">`, optional `<figcaption>`, `<pre><code class="language-LANG">` |
 | `:::math`                  | `<pre class="dm-math">` (plain text; add a maths library in your page if you want typesetting) |

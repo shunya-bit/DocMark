@@ -189,12 +189,15 @@ fn continuation_works_in_nested_and_numbered_lists() {
 }
 
 #[test]
-fn unindented_or_blank_separated_text_ends_the_list() {
-    for source in ["- a\nlazy\n", "- a\n\n  after blank\n"] {
+fn unindented_text_ends_the_list() {
+    // Text that is not indented, with or without a blank line, ends the list.
+    for source in ["- a\nlazy\n", "- a\n\nafter\n"] {
         let blocks = parse(source).0.blocks;
         assert_eq!(blocks.len(), 2, "{source:?}");
         assert!(matches!(blocks[1], Block::Paragraph { .. }));
     }
+    // (Indented text after a blank line now belongs to the item: see
+    // `list_blocks_tests.rs`, which covers blocks inside list items.)
 }
 
 // ---------------------------------------------------------------------

@@ -99,12 +99,42 @@ tree and shown as ordinary spaces in HTML. There is no hard line break.
 ```
 
 * Items start with `-`, `*` or a number and a dot (`12.`), then a space.
-* A line **indented more than the marker** and directly below an item continues that item.
+* A line **indented more than the marker** and directly below an item continues that item's text.
 * Switching between bullets and numbers at the same level starts a new list.
-* A blank line, or a line that is not indented, ends the list.
-* An item holds text and nested lists. Other blocks (code, quotes, ...) are not supported inside list items yet.
+* A blank line between two items of the same kind keeps them in one list.
+* A line that is not indented ends the list (and a blank line followed by one does too).
 * Task markers (`- [ ]`) are described under [Task lists](#task-lists).
-* Lists can nest 32 levels deep; deeper items become siblings and give `DM012`.
+
+### Blocks inside list items
+
+Everything **indented more than the marker** belongs to the item. An item can hold more paragraphs, nested lists, code,
+math, tables, callouts, columns, quotes, headings and rules:
+
+````
+1. Install the tool:
+
+   :::code [lang="bash"]
+   cargo install docmark-cli
+   :::
+
+2. Check your documents.
+
+   > Warnings do not fail the check unless you ask.
+
+   - a nested bullet
+   - another one
+````
+
+* The text on the marker line is always plain text: `- > x` and `- # x` show `> x` and `# x`. The blocks come on the
+  lines below.
+* The indentation of the first line below the marker is removed from all the lines of the body, so any consistent
+  indentation works (2 spaces, 3 under `1.`, 4, ...). Indent **everything** that belongs to the item, including the
+  inside of a code block: a code line with no indentation ends the item, and the fence is then unclosed (`DM010`).
+* Tabs are not indentation, so a tab-indented line does not belong to the item.
+* An item with only text renders tight, without `<p>`. An item with **several paragraphs** shows all of them in `<p>`.
+* Mistakes stay inside the item: an unclosed fence is reported (`DM010`) at its opening line, and the next item is
+  still read normally.
+* Items and blocks can nest 32 levels deep. Beyond that you get `DM012` and the text is kept as one paragraph.
 
 ## Task lists
 
@@ -264,7 +294,7 @@ show Markdown as an example), and `snake_case_names`, file names and URLs are le
 | `# Heading` | the same |
 | `**bold**`, `*italic*`, `` `code` `` | the same |
 | `[text](url)`, `![alt](url)` | the same (with the safe-target rules above) |
-| `- item`, `1. item` | the same; wrapped lines must be indented |
+| `- item`, `1. item` | the same; wrapped lines and everything inside an item must be indented |
 | `> quote` | the same, but no lazy continuation |
 | ```` ``` ```` fenced code | `:::code` ... `:::` |
 | pipe tables | `:::table` ... `:::` with the same rows |

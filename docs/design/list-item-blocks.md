@@ -1,6 +1,6 @@
 # Design: blocks inside list items (roadmap step 1.2)
 
-**Status: proposed, for review. No code has been written.**
+**Status: implemented (the four questions below were answered "agree"; the recommendations were adopted as written).**
 
 ## The problem
 
