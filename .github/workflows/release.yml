@@ -1,0 +1,352 @@
+# Release pipeline (roadmap step 1.5).
+#
+# Triggers:
+#   - Pushing a version tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`)
+#     builds every package, writes SHA-256 checksums, and creates a GitHub Release.
+#   - Running manually from the Actions tab ("Run workflow") does a dry run:
+#     it builds everything and uploads a `release-bundle` artifact without publishing.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+# Default to read-only; only the `publish` job requests write access.
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Compile `docmark` and `docmark-lsp` for Linux, macOS (Intel & ARM), Windows
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false # keep building other platforms if one fails
+      matrix:
+        include:
+          # Static musl binary runs on any Linux distro (Ubuntu, Arch, Fedora, Alpine).
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            archive: tar.gz
+            use_musl: true
+          # macOS Intel
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            archive: tar.gz
+            use_musl: false
+          # macOS Apple Silicon (M1/M2/M3/M4)
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            archive: tar.gz
+            use_musl: false
+          # Windows 64-bit
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
+            use_musl: false
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Install musl linker tools needed to produce fully static Linux binaries.
+      - name: Install musl tools (Linux static binary)
+        if: matrix.use_musl
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+
+      # Install the Rust stdlib target for this matrix entry.
+      - name: Add Rust target
+        run: rustup target add ${{ matrix.target }}
+
+      # Cache compiled dependencies per target triple to speed up releases.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      # --locked ensures Cargo.lock matches the committed dependencies.
+      - name: Build docmark and docmark-lsp
+        run: cargo build -p docmark-cli -p docmark-lsp --release --locked --target ${{ matrix.target }}
+
+      # Bundle both Unix binaries alongside LICENSE and README.md in a .tar.gz archive.
+      - name: Package archive (Unix)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            VERSION="0.1.0"
+          fi
+          NAME="docmark-${VERSION}-${{ matrix.target }}"
+          mkdir -p "dist/${NAME}"
+          cp "target/${{ matrix.target }}/release/docmark" "dist/${NAME}/"
+          cp "target/${{ matrix.target }}/release/docmark-lsp" "dist/${NAME}/"
+          cp LICENSE README.md "dist/${NAME}/"
+          tar -C dist -czf "dist/${NAME}.tar.gz" "${NAME}"
+          rm -rf "dist/${NAME}"
+
+      # Reuse the compiled Linux binaries for .deb, .rpm, and Arch packaging jobs.
+      - name: Save raw Linux binaries for distro packages
+        if: matrix.use_musl
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-bin-x86_64
+          path: |
+            target/x86_64-unknown-linux-musl/release/docmark
+            target/x86_64-unknown-linux-musl/release/docmark-lsp
+          if-no-files-found: error
+
+      # Bundle docmark.exe and docmark-lsp.exe alongside LICENSE and README.md in a .zip archive.
+      - name: Package archive (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.1.0' }
+          $name = "docmark-$version-${{ matrix.target }}"
+          $dir = "dist/$name"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/docmark.exe" "$dir/"
+          Copy-Item "target/${{ matrix.target }}/release/docmark-lsp.exe" "$dir/"
+          Copy-Item LICENSE, README.md "$dir/"
+          Compress-Archive -Path "$dir/*" -DestinationPath "dist/$name.zip" -Force
+          Remove-Item -Recurse -Force $dir
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: docmark-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # 2. Package the static Linux binaries for Debian/Ubuntu (.deb) & RedHat (.rpm)
+  # ---------------------------------------------------------------------------
+  package_deb_rpm:
+    name: Package Debian (.deb) & RedHat (.rpm)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download Linux binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-bin-x86_64
+          path: bin
+
+      # Build Debian / Ubuntu package using built-in dpkg-deb (no extra Rust compile).
+      - name: Build .deb (Debian / Ubuntu)
+        run: |
+          chmod 755 bin/docmark bin/docmark-lsp
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            VERSION="0.1.0"
+          fi
+          DEB_VER="${VERSION//-/\~}"
+          mkdir -p dist
+          DEB="docmark_${VERSION}_amd64"
+          mkdir -p "${DEB}/DEBIAN" "${DEB}/usr/bin" "${DEB}/usr/share/doc/docmark"
+          cp bin/docmark bin/docmark-lsp "${DEB}/usr/bin/"
+          chmod 755 "${DEB}/usr/bin/docmark" "${DEB}/usr/bin/docmark-lsp"
+          cp LICENSE README.md "${DEB}/usr/share/doc/docmark/"
+          cat > "${DEB}/DEBIAN/control" <<EOF
+          Package: docmark
+          Version: ${DEB_VER}
+          Section: text
+          Priority: optional
+          Architecture: amd64
+          Maintainer: shunya-bit <shunya-bit@users.noreply.github.com>
+          Homepage: https://github.com/shunya-bit/DocMark
+          Description: Strict, safe document format CLI and LSP server
+           Check, render to safe HTML, inspect DocMark documents, and run the LSP server.
+          EOF
+          dpkg-deb --build "${DEB}" "dist/${DEB}.deb"
+
+      # Build RedHat / Fedora / openSUSE package using rpmbuild.
+      - name: Build .rpm (Fedora / RHEL / openSUSE)
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            VERSION="0.1.0"
+          fi
+          RPM_VER="${VERSION//-/\~}"
+          RPM_ROOT="$PWD/rpmbuild"
+          mkdir -p "${RPM_ROOT}"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cp bin/docmark bin/docmark-lsp LICENSE README.md "${RPM_ROOT}/SOURCES/"
+          cat > "${RPM_ROOT}/SPECS/docmark.spec" <<EOF
+          Name:           docmark
+          Version:        ${RPM_VER}
+          Release:        1
+          Summary:        Strict, safe document format CLI and LSP server
+          License:        MIT
+          URL:            https://github.com/shunya-bit/DocMark
+          BuildArch:      x86_64
+          Source0:        docmark
+          Source1:        docmark-lsp
+          Source2:        LICENSE
+          Source3:        README.md
+
+          %description
+          Check, render to safe HTML, inspect DocMark documents, and run the LSP server.
+
+          %install
+          mkdir -p %{buildroot}%{_bindir}
+          mkdir -p %{buildroot}%{_docdir}/%{name}
+          install -m 0755 %{SOURCE0} %{buildroot}%{_bindir}/docmark
+          install -m 0755 %{SOURCE1} %{buildroot}%{_bindir}/docmark-lsp
+          install -m 0644 %{SOURCE2} %{buildroot}%{_docdir}/%{name}/LICENSE
+          install -m 0644 %{SOURCE3} %{buildroot}%{_docdir}/%{name}/README.md
+
+          %files
+          %{_bindir}/docmark
+          %{_bindir}/docmark-lsp
+          %{_docdir}/%{name}/LICENSE
+          %{_docdir}/%{name}/README.md
+          EOF
+          # Disable debuginfo package since the binaries are already built from musl.
+          rpmbuild --define "_topdir ${RPM_ROOT}" \
+                   --define "debug_package %{nil}" \
+                   -bb "${RPM_ROOT}/SPECS/docmark.spec"
+          find "${RPM_ROOT}/RPMS" -name "*.rpm" -exec cp {} dist/ \;
+          ls -la dist/
+
+      - name: Upload .deb and .rpm artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-deb-rpm
+          path: |
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # 3. Package the static Linux binaries for Arch Linux (.pkg.tar.zst)
+  # ---------------------------------------------------------------------------
+  package_arch:
+    name: Package Arch (.pkg.tar.zst)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container:
+      image: archlinux:latest
+    steps:
+      # makepkg requires base-devel; actions/checkout requires git.
+      - name: Install build tools
+        run: pacman -Syu --noconfirm --needed base-devel git
+
+      - uses: actions/checkout@v7
+
+      - name: Download Linux binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-bin-x86_64
+          path: bin
+
+      # makepkg refuses to run as root, so build under a temporary `builder` user.
+      - name: Build .pkg.tar.zst with makepkg
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
+            VERSION="0.1.0"
+          fi
+          PKG_VER="${VERSION//-/_}"
+          chmod 755 bin/docmark bin/docmark-lsp
+          useradd -m builder
+          mkdir -p /tmp/archpkg dist
+          cp bin/docmark bin/docmark-lsp LICENSE README.md /tmp/archpkg/
+          cat > /tmp/archpkg/PKGBUILD <<EOF
+          pkgname=docmark-bin
+          pkgver=${PKG_VER}
+          pkgrel=1
+          pkgdesc="Strict, safe document format CLI and LSP server"
+          arch=('x86_64')
+          url="https://github.com/shunya-bit/DocMark"
+          license=('MIT')
+          provides=('docmark' 'docmark-lsp')
+          conflicts=('docmark' 'docmark-lsp')
+          source=('docmark' 'docmark-lsp' 'LICENSE' 'README.md')
+          sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
+
+          package() {
+            install -Dm755 "\$srcdir/docmark" "\$pkgdir/usr/bin/docmark"
+            install -Dm755 "\$srcdir/docmark-lsp" "\$pkgdir/usr/bin/docmark-lsp"
+            install -Dm644 "\$srcdir/LICENSE" "\$pkgdir/usr/share/licenses/\$pkgname/LICENSE"
+            install -Dm644 "\$srcdir/README.md" "\$pkgdir/usr/share/doc/\$pkgname/README.md"
+          }
+          EOF
+          chown -R builder:builder /tmp/archpkg
+          su builder -c "cd /tmp/archpkg && makepkg --nodeps --clean"
+          cp /tmp/archpkg/*.pkg.tar.zst dist/
+          ls -la dist/
+
+      - name: Upload Arch artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-arch
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # 4. Collect every package, compute SHA-256 checksums, and publish the release
+  # ---------------------------------------------------------------------------
+  publish:
+    name: Checksums & GitHub Release
+    needs: [build, package_deb_rpm, package_arch]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # required to create a GitHub Release and upload assets
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      # Remove the intermediate raw Linux binaries so only packaged files ship.
+      - name: Remove raw temporary binaries
+        run: rm -f dist/docmark dist/docmark-lsp
+
+      # Ship installer scripts alongside the release so users can run curl/irm.
+      - name: Include installer scripts
+        run: |
+          cp install.sh dist/install.sh
+          cp install.ps1 dist/install.ps1
+
+      # Compute SHA-256 fingerprints for every downloadable file.
+      - name: Generate SHA-256 checksums
+        run: |
+          cd dist
+          sha256sum docmark* install.sh install.ps1 > checksums.txt
+          cat checksums.txt
+
+      # On manual dry runs, upload everything as a downloadable Actions artifact.
+      - name: Upload release bundle (dry run on workflow_dispatch)
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          path: dist/*
+
+      # On version tags (v*), publish the real GitHub Release.
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            dist/docmark*
+            dist/install.sh
+            dist/install.ps1
+            dist/checksums.txt
