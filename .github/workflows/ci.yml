@@ -50,7 +50,50 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace --locked
 
-  # The core must keep compiling for the browser (Milestone 5).
+  # Run the tests on additional Linux distributions (Arch and RHEL-compatible AlmaLinux 9).
+  test-linux-distros:
+    name: Test (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ matrix.image }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Arch Linux
+            image: archlinux:latest
+            install: pacman -Syu --noconfirm --needed gcc git curl ca-certificates
+          - name: AlmaLinux 9 (RHEL-compatible)
+            image: almalinux:9
+            install: dnf install -y gcc git curl-minimal ca-certificates && dnf clean all
+    steps:
+      - name: Install build tools
+        run: ${{ matrix.install }}
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - run: cargo test --workspace --locked
+
+  # Verify release binaries build and work, and crates package cleanly.
+  release-check:
+    name: Release smoke test & package check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --workspace --release --locked
+      - run: ./target/release/docmark --version
+      - run: ./target/release/docmark check tests/valid
+      - run: ./target/release/docmark ast --compact tests/valid/sample.dm
+      - run: cargo package -p docmark-core --locked
+      - run: cargo package -p docmark-cli --no-verify --locked
+      - run: cargo package -p docmark-lsp --no-verify --locked
+
+  # The core must keep compiling for the browser.
   wasm:
     name: WebAssembly check
     runs-on: ubuntu-latest
