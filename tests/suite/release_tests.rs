@@ -31,7 +31,7 @@ fn workspace_version() -> String {
         .to_string()
 }
 
-const PUBLISHED: [&str; 2] = ["docmark-core", "docmark-cli"];
+const PUBLISHED: [&str; 3] = ["docmark-core", "docmark-cli", "docmark-lsp"];
 
 #[test]
 fn the_workspace_describes_where_the_project_lives() {
@@ -77,18 +77,23 @@ fn published_crates_have_the_metadata_crates_io_requires() {
 }
 
 #[test]
-fn the_cli_depends_on_the_core_with_the_workspace_version() {
-    let manifest = read("crates/docmark-cli/Cargo.toml");
-    let line = manifest
-        .lines()
-        .find(|line| line.starts_with("docmark-core = "))
-        .expect("the CLI depends on the core");
-    assert!(line.contains("path = \"../docmark-core\""), "{line}");
+fn dependent_crates_pin_the_core_to_the_workspace_version() {
     let wanted = format!("version = \"{}\"", workspace_version());
-    assert!(
-        line.contains(&wanted),
-        "the dependency must say `{wanted}`, or `cargo publish` fails: {line}"
-    );
+    for name in ["docmark-cli", "docmark-lsp"] {
+        let manifest = read(&format!("crates/{name}/Cargo.toml"));
+        let line = manifest
+            .lines()
+            .find(|line| line.starts_with("docmark-core = "))
+            .unwrap_or_else(|| panic!("{name} must depend on docmark-core"));
+        assert!(
+            line.contains("path = \"../docmark-core\""),
+            "{name}: {line}"
+        );
+        assert!(
+            line.contains(&wanted),
+            "{name}: the dependency must say `{wanted}`, or `cargo publish` fails: {line}"
+        );
+    }
 }
 
 #[test]

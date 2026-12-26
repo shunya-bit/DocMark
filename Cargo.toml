@@ -1,7 +1,12 @@
 # Workspace root: shared settings live here so every crate stays in step.
 [workspace]
 resolver = "2"
-members = ["crates/docmark-core", "crates/docmark-cli", "tests"]
+members = [
+  "crates/docmark-core",
+  "crates/docmark-cli",
+  "crates/docmark-lsp",
+  "tests",
+]
 
 [workspace.package]
 version = "0.1.0"
