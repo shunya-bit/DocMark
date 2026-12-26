@@ -224,6 +224,10 @@ fn ast_prints_json() {
     assert!(pretty.lines().count() > 5, "pretty output has many lines");
     let again: serde_json::Value = serde_json::from_str(&pretty).expect("valid JSON");
     assert_eq!(again, json, "same data either way");
+
+    let json: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
+    assert_eq!(json["version"], 1);
+    assert_eq!(json["blocks"][0]["type"], "heading");
 }
 
 // ---------------------------------------------------------------------

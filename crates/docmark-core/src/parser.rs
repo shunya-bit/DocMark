@@ -3,7 +3,9 @@
 //! It never stops at the first mistake. Each problem becomes a `Diagnostic`
 //! and parsing carries on. Text inside blocks goes to the inline parser.
 
-use crate::ast::{Alignment, Block, CalloutKind, Document, Inline, ListItem, MetaBlock, MetaValue};
+use crate::ast::{
+    Alignment, Block, CalloutKind, Document, Inline, ListItem, MetaBlock, MetaValue, SCHEMA_VERSION,
+};
 use crate::diagnostic::{Code, Diagnostic};
 use crate::inline::{parse_inlines_at, SourceMap};
 use crate::lexer::{lex, lex_line, Line, LineKind};
@@ -46,7 +48,14 @@ pub fn parse(source: &str) -> (Document, Vec<Diagnostic>) {
     if meta.is_none() {
         meta = parser.late_meta.take();
     }
-    (Document { meta, blocks }, parser.diagnostics)
+    (
+        Document {
+            version: SCHEMA_VERSION,
+            meta,
+            blocks,
+        },
+        parser.diagnostics,
+    )
 }
 
 struct Parser<'a> {

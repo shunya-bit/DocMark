@@ -35,6 +35,7 @@ fn every_node_survives_a_json_round_trip() {
         span,
     };
     let doc = Document {
+        version: SCHEMA_VERSION,
         meta: Some(MetaBlock { entries, span }),
         blocks: vec![
             Block::Heading {
@@ -162,4 +163,161 @@ fn json_written_before_alignments_and_tasks_still_loads() {
     let item: ListItem =
         serde_json::from_str(r#"{"children":[],"span":{"start":0,"end":1}}"#).unwrap();
     assert_eq!(item.checked, None);
+}
+
+#[test]
+fn document_includes_stable_schema_version_first() {
+    let doc = Document {
+        version: SCHEMA_VERSION,
+        meta: None,
+        blocks: vec![],
+    };
+    assert_eq!(SCHEMA_VERSION, 1);
+    let json = serde_json::to_string(&doc).expect("serialize");
+    assert_eq!(json, r#"{"version":1,"meta":null,"blocks":[]}"#);
+}
+
+#[test]
+fn older_document_json_without_version_defaults_to_v1() {
+    let old = r#"{"meta":null,"blocks":[]}"#;
+    let doc: Document = serde_json::from_str(old).expect("deserialize legacy document");
+    assert_eq!(doc.version, 1);
+    assert_eq!(doc.meta, None);
+    assert!(doc.blocks.is_empty());
+
+    // An explicit version must not be overwritten by the default.
+    let future = r#"{"version":2,"meta":null,"blocks":[]}"#;
+    let future_doc: Document = serde_json::from_str(future).expect("deserialize explicit version");
+    assert_eq!(future_doc.version, 2);
+
+    // A non-integer version must be rejected.
+    let bad = r#"{"version":"one","meta":null,"blocks":[]}"#;
+    assert!(serde_json::from_str::<Document>(bad).is_err());
+}
+
+#[test]
+fn frozen_node_type_names_stay_stable() {
+    let span = Span::new(0, 1);
+    let block_types: Vec<String> = [
+        Block::Heading {
+            level: 1,
+            id: None,
+            inlines: vec![],
+            span,
+        },
+        Block::Paragraph {
+            inlines: vec![],
+            span,
+        },
+        Block::Code {
+            lang: None,
+            file: None,
+            content: String::new(),
+            span,
+        },
+        Block::Math {
+            content: String::new(),
+            span,
+        },
+        Block::Callout {
+            kind: CalloutKind::Info,
+            title: None,
+            children: vec![],
+            span,
+        },
+        Block::Quote {
+            children: vec![],
+            span,
+        },
+        Block::Table {
+            alignments: vec![],
+            headers: vec![],
+            rows: vec![],
+            span,
+        },
+        Block::Columns {
+            columns: vec![],
+            span,
+        },
+        Block::List {
+            ordered: false,
+            items: vec![],
+            span,
+        },
+        Block::Rule { span },
+    ]
+    .iter()
+    .map(|b| {
+        serde_json::to_value(b).unwrap()["type"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    })
+    .collect();
+    assert_eq!(
+        block_types,
+        vec![
+            "heading",
+            "paragraph",
+            "code",
+            "math",
+            "callout",
+            "quote",
+            "table",
+            "columns",
+            "list",
+            "rule",
+        ]
+    );
+
+    let inline_types: Vec<String> = [
+        Inline::Text {
+            text: String::new(),
+            span,
+        },
+        Inline::Bold {
+            children: vec![],
+            span,
+        },
+        Inline::Italic {
+            children: vec![],
+            span,
+        },
+        Inline::Strike {
+            children: vec![],
+            span,
+        },
+        Inline::Code {
+            text: String::new(),
+            span,
+        },
+        Inline::Link {
+            label: vec![],
+            url: String::new(),
+            span,
+        },
+        Inline::Image {
+            alt: String::new(),
+            url: String::new(),
+            span,
+        },
+    ]
+    .iter()
+    .map(|i| {
+        serde_json::to_value(i).unwrap()["type"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    })
+    .collect();
+    assert_eq!(
+        inline_types,
+        vec!["text", "bold", "italic", "strike", "code", "link", "image"]
+    );
+
+    // Unknown node types must fail to deserialize.
+    let unknown_block = r#"{"type":"widget","span":{"start":0,"end":1}}"#;
+    assert!(serde_json::from_str::<Block>(unknown_block).is_err());
+    let unknown_inline = r#"{"type":"blink","span":{"start":0,"end":1}}"#;
+    assert!(serde_json::from_str::<Inline>(unknown_inline).is_err());
 }

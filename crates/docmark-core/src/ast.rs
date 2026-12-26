@@ -7,9 +7,22 @@ use crate::span::Span;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Current AST JSON schema version.
+///
+/// Older JSON documents that omit the `version` field are interpreted as
+/// schema version `1`.
+pub const SCHEMA_VERSION: u32 = 1;
+
+fn default_schema_version() -> u32 {
+    SCHEMA_VERSION
+}
+
 /// Root of the tree: one `.dm` file becomes one `Document`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Document {
+    /// Schema version of the AST JSON layout. Missing in older JSON defaults to `1`.
+    #[serde(default = "default_schema_version")]
+    pub version: u32,
     /// The optional `@meta { ... }` header.
     pub meta: Option<MetaBlock>,
     /// Everything after the header, in order.
