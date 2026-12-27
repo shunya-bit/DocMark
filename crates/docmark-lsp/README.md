@@ -1,6 +1,6 @@
 # docmark-lsp
 
-Language Server Protocol (LSP) server for [DocMark](https://github.com/shunya-bit/DocMark) (`.dm`) documents.
+Language Server Protocol (LSP) server for [DocMark](https://github.com/shunya-bit/DocMark) (`.dmk`) documents.
 
 It communicates over standard input and output using JSON-RPC 2.0 with `Content-Length` framing, and exposes both the
 `docmark-lsp` binary and the reusable `docmark_lsp` library.

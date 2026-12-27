@@ -1,4 +1,4 @@
-//! DocMark core: parse `.dm` text, validate it and render it as HTML.
+//! DocMark core: parse `.dmk` text, validate it and render it as HTML.
 //!
 //! Most users need only two calls: [`check`] to parse and validate, then
 //! [`render_html_with`] to produce a page.

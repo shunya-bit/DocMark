@@ -1,10 +1,10 @@
 # DocMark
 
-A document format (`.dm`) and compiler written in Rust.
+A document format (`.dmk`) and compiler written in Rust.
 
 ## Status
 
-DocMark is an **early preview**, not released yet: it can **read, validate and render** `.dm` files, and there is a
+DocMark is an **early preview**, not released yet: it can **read, validate and render** `.dmk` files, and there is a
 `docmark` command-line program. The plan to the first release, and beyond, is in [`docs/roadmap.md`](docs/roadmap.md).
 
 | Done | Not yet |
@@ -18,7 +18,7 @@ DocMark is an **early preview**, not released yet: it can **read, validate and r
 | Quotes, images, table alignment, blocks inside list items | |
 | Horizontal rules, `~~strikethrough~~`, task lists | |
 
-## What a `.dm` file looks like
+## What a `.dmk` file looks like
 
     @meta {
     title: "Getting started"
@@ -75,8 +75,8 @@ can wrap a shorter one.
 ## The command line
 
     cargo run -p docmark-cli -- check tests/valid
-    cargo run -p docmark-cli -- html tests/valid/showcase.dm -o page.html
-    cargo run -p docmark-cli -- ast tests/valid/showcase.dm
+    cargo run -p docmark-cli -- html tests/valid/showcase.dmk -o page.html
+    cargo run -p docmark-cli -- ast tests/valid/showcase.dmk
     cargo run -p docmark-cli -- explain DM010
 
 Or install it once with `cargo install --path crates/docmark-cli`, then use `docmark check ...`.
@@ -85,7 +85,7 @@ Open `page.html` in a browser to see the result. All commands, options and exit 
 
 ## Using the library
 
-    let source = std::fs::read_to_string("notes.dm")?;
+    let source = std::fs::read_to_string("notes.dmk")?;
     let (document, problems) = docmark_core::check(&source);
 
     let index = docmark_core::LineIndex::new(&source);
@@ -107,8 +107,8 @@ How each block becomes HTML, and the security rules, are in [`spec/html.md`](spe
 | `crates/docmark-core` | The engine: lexer, parsers, tree, validator, HTML renderer      |
 | `crates/docmark-cli`  | The `docmark` program (`src/lib.rs` holds the logic)            |
 | `tests/suite/`        | All test code (`tests/lib.rs` has shared helpers)               |
-| `tests/valid/`        | `.dm` files that must produce no problems, each with a golden `.html` |
-| `tests/invalid/`      | `.dm` files named `DMxxx_*.dm`, which must report that code     |
+| `tests/valid/`        | `.dmk` files that must produce no problems, each with a golden `.html` |
+| `tests/invalid/`      | `.dmk` files named `DMxxx_*.dmk`, which must report that code     |
 | `spec/`, `docs/`      | Grammar, error codes, HTML and CLI rules, syntax reference      |
 
 ## Development
@@ -125,7 +125,7 @@ run `cargo build` once and commit the updated `Cargo.lock`.
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full checklist. Every bug fix needs a test in
 `tests/suite/regression_tests.rs`.
-To cover a new kind of mistake, add a file such as `tests/invalid/DM020_my_case.dm`.
+To cover a new kind of mistake, add a file such as `tests/invalid/DM020_my_case.dmk`.
 After an intended change to the HTML output, refresh the golden files with
 `UPDATE_GOLDEN=1 cargo test --test html` and review the diff.
 

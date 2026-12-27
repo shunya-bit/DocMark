@@ -1,7 +1,7 @@
 //! Markdown habits: text that is valid DocMark, but was almost certainly
 //! written as Markdown and so does not show what the author expects.
 //!
-//! Markdown never reports mistakes, so people paste Markdown into a `.dm`
+//! Markdown never reports mistakes, so people paste Markdown into a `.dmk`
 //! file and get odd output with no warning at all. This stage looks for the
 //! most common cases and reports them as warnings (`DM060`).
 //!

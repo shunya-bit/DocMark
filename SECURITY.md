@@ -28,4 +28,4 @@ thousands of random hostile documents.
 ## Reporting a problem
 
 Please report suspected vulnerabilities privately (for example through GitHub's "Report a vulnerability" feature on
-the repository's Security tab) instead of opening a public issue. Include a small `.dm` file that shows the problem.
+the repository's Security tab) instead of opening a public issue. Include a small `.dmk` file that shows the problem.

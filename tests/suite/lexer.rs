@@ -60,7 +60,7 @@ fn list_items() {
 
 #[test]
 fn sample_file_lexes_as_expected() {
-    let src = include_str!("../valid/sample.dm");
+    let src = include_str!("../valid/sample.dmk");
     let kinds: Vec<LineKind> = lex(src).iter().map(|l| l.kind).collect();
     assert_eq!(kinds[0], LineKind::MetaStart);
     assert_eq!(kinds[3], LineKind::Blank);

@@ -1,7 +1,7 @@
-//! Fixture tests: real `.dm` files checked as a whole.
+//! Fixture tests: real `.dmk` files checked as a whole.
 //!
-//! * `tests/valid/*.dm` must produce no problems at all.
-//! * `tests/invalid/DMxxx_name.dm` must report the code in its file name.
+//! * `tests/valid/*.dmk` must produce no problems at all.
+//! * `tests/invalid/DMxxx_name.dmk` must report the code in its file name.
 //!   To cover a new mistake, add a file here; no Rust code is needed.
 
 use docmark_core::check;

@@ -17,7 +17,7 @@ pub const EXIT_FAILURE: u8 = 2;
 
 /// Text shown by `docmark help`.
 pub const USAGE: &str = "\
-docmark: check, render and inspect DocMark (.dm) files
+docmark: check, render and inspect DocMark (.dmk) files
 
 USAGE:
     docmark <command> [options]
@@ -37,7 +37,7 @@ OPTIONS:
     -h, --help                     Show this message
     -V, --version                  Show the version
 
-Folders are searched for .dm files (hidden folders, `target` and
+Folders are searched for .dmk files (hidden folders, `target` and
 `node_modules` are skipped). Use `-` as the file name to read standard input.
 
 EXIT CODES:

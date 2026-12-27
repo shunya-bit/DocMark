@@ -182,7 +182,7 @@ fn collect_files(paths: &[String], unreadable: &mut Vec<String>) -> Result<Vec<S
     Ok(files)
 }
 
-/// Add every `.dm` file below `dir`. Symbolic links are not followed, so
+/// Add every `.dmk` file below `dir`. Symbolic links are not followed, so
 /// a link loop cannot cause endless searching.
 fn walk(dir: &Path, files: &mut Vec<String>, unreadable: &mut Vec<String>) {
     let listing = match fs::read_dir(dir) {
@@ -217,7 +217,7 @@ fn walk(dir: &Path, files: &mut Vec<String>, unreadable: &mut Vec<String>) {
         } else if kind.is_file()
             && path
                 .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("dm"))
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("dmk"))
         {
             files.push(path.to_string_lossy().into_owned());
         }
@@ -258,7 +258,7 @@ pub fn check(
         if !unreadable.is_empty() {
             return Ok(EXIT_FAILURE);
         }
-        return Err(CliError::Failure("no .dm files found".into()));
+        return Err(CliError::Failure("no .dmk files found".into()));
     }
 
     let (mut errors, mut warnings) = (0, 0);
@@ -388,7 +388,7 @@ mod tests {
 
     #[test]
     fn size_limit_is_checked_for_files_before_reading() {
-        let path = std::env::temp_dir().join(format!("docmark-limit-{}.dm", std::process::id()));
+        let path = std::env::temp_dir().join(format!("docmark-limit-{}.dmk", std::process::id()));
         fs::write(&path, "123456").expect("write file");
         let name = path.to_string_lossy().into_owned();
         let mut none: &[u8] = b"";

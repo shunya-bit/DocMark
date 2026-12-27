@@ -1,7 +1,7 @@
-# Language Server Protocol (LSP) server for DocMark (.dm) documents.
+# Language Server Protocol (LSP) server for DocMark (.dmk) documents.
 [package]
 name = "docmark-lsp"
-description = "Language Server Protocol (LSP) server for DocMark (.dm) documents."
+description = "Language Server Protocol (LSP) server for DocMark (.dmk) documents."
 readme = "README.md"
 version.workspace = true
 edition.workspace = true

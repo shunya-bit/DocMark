@@ -1,6 +1,6 @@
 # DocMark syntax reference
 
-A DocMark file (`.dm`) is plain UTF-8 text. This page describes every construct. The formal rules are in
+A DocMark file (`.dmk`) is plain UTF-8 text. This page describes every construct. The formal rules are in
 [`spec/grammar.ebnf`](../spec/grammar.ebnf); if the two ever disagree, that is a bug, so please report it.
 
 **Ground rules**
@@ -274,7 +274,7 @@ The full list is in [`spec/errors.md`](../spec/errors.md).
 
 ## Coming from Markdown
 
-Markdown never reports mistakes, so Markdown pasted into a `.dm` file can look fine to `check` and still render wrongly.
+Markdown never reports mistakes, so Markdown pasted into a `.dmk` file can look fine to `check` and still render wrongly.
 DocMark therefore warns (`DM060`) about four habits that are valid DocMark but almost certainly meant as Markdown:
 
 | You wrote | DocMark reads it as | Write this instead |

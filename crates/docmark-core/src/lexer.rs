@@ -1,4 +1,4 @@
-//! Lexer: labels every line of a `.dm` file with what it looks like.
+//! Lexer: labels every line of a `.dmk` file with what it looks like.
 //!
 //! It works one line at a time and has no memory, so it can never fail.
 //! Context is the parser's job: a `# title` inside a `:::code` block is

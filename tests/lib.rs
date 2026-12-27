@@ -280,14 +280,14 @@ pub fn all_spans(doc: &Document, problems: &[Diagnostic]) -> Vec<Span> {
     spans
 }
 
-/// Every `.dm` file in a folder next to the tests, as `(file name, text)`,
+/// Every `.dmk` file in a folder next to the tests, as `(file name, text)`,
 /// sorted by name.
 pub fn fixtures(folder: &str) -> Vec<(String, String)> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(folder);
     let mut files: Vec<(String, String)> = fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("cannot read {}: {e}", dir.display()))
         .filter_map(Result::ok)
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "dm"))
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "dmk"))
         .map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
             let text = fs::read_to_string(entry.path()).expect("readable file");

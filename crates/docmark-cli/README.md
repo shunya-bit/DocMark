@@ -1,6 +1,6 @@
 # docmark-cli
 
-The `docmark` command for [DocMark](https://github.com/shunya-bit/DocMark) (`.dm`) documents.
+The `docmark` command for [DocMark](https://github.com/shunya-bit/DocMark) (`.dmk`) documents.
 
 ```text
 docmark check <path>...    find problems in files or folders (use - for standard input)

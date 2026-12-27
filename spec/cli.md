@@ -16,11 +16,11 @@ docmark help               Show usage
 Reads every file and prints one line per problem, then a summary:
 
 ```
-notes.dm:12:1: error[DM010]: Unclosed block
+notes.dmk:12:1: error[DM010]: Unclosed block
 checked 1 file(s): 1 error(s), 0 warning(s)
 ```
 
-Folders are searched for `.dm` files (the extension may be in any capitalisation). Hidden folders, `target` and
+Folders are searched for `.dmk` files (the extension may be in any capitalisation). Hidden folders, `target` and
 `node_modules` are skipped, and symbolic links are not followed. Standard input (`-`) can be given only once. A file named directly is checked whatever its extension.
 `--deny-warnings` makes warnings (such as `DM040`) fail the run too.
 
@@ -52,7 +52,7 @@ The codes are listed in [errors.md](errors.md).
 ```bash
 docmark check docs/                      # lint a whole folder
 docmark check --deny-warnings docs/      # strict, e.g. in CI
-docmark html notes.dm -o notes.html      # make a page
-cat notes.dm | docmark html - --fragment # filter from standard input
-docmark ast notes.dm --compact | jq .    # inspect the tree
+docmark html notes.dmk -o notes.html      # make a page
+cat notes.dmk | docmark html - --fragment # filter from standard input
+docmark ast notes.dmk --compact | jq .    # inspect the tree
 ```
