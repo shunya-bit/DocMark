@@ -9,7 +9,7 @@ Thank you for helping. This page explains how the project is organised and what 
 ```
 
 Keep the stages separate: the lexer labels lines, the parsers build the tree, the validator checks things that need
-the whole tree, and the renderers only read the tree. The CLI is a thin layer over the core.
+the whole tree, and the renderers only read the tree. The CLI and language server are thin layers over the core.
 
 | Path | What lives there |
 |------|------------------|
@@ -18,14 +18,20 @@ the whole tree, and the renderers only read the tree. The CLI is a thin layer ov
 | `crates/docmark-core/src/inline.rs` | Bold, italic, code, links, images, escapes |
 | `crates/docmark-core/src/validator.rs` | Whole-document checks |
 | `crates/docmark-core/src/html.rs`, `url.rs` | The HTML renderer and the link-safety rule |
-| `crates/docmark-core/src/ast.rs` | The tree types (also the JSON shape) |
+| `crates/docmark-core/src/ast.rs` | The tree types (also the frozen v1 JSON shape) |
 | `crates/docmark-cli/src/` | The `docmark` command (`lib.rs` holds the logic) |
-| `tests/suite/` | All tests; `tests/lib.rs` has shared helpers |
+| `crates/docmark-lsp/src/` | The `docmark-lsp` language server (`protocol.rs`, `server.rs`, `features.rs`, `position.rs`) |
+| `tests/suite/` | Workspace tests; `tests/lib.rs` has shared helpers |
 | `tests/valid/`, `tests/invalid/` | Fixture files (see below) |
 | `spec/`, `docs/` | Grammar, error codes, output rules, syntax reference |
 
 The plan and the order of work are in [`docs/roadmap.md`](docs/roadmap.md); please check it before starting something big.
 Bigger changes get a short design note in `docs/design/` first, which is reviewed before any code is written.
+
+## Branches and pull requests
+
+`main` is protected. Always work on a short-lived branch, open a pull request, and wait for CI checks to pass before
+merging.
 
 ## Before every commit
 
@@ -36,8 +42,9 @@ cargo test --workspace --locked
 cargo doc --workspace --no-deps --locked
 ```
 
-CI runs exactly these on Linux, Windows and macOS, plus a WebAssembly build check of the core. `--locked` means
-`Cargo.lock` must be committed; after changing a dependency, run `cargo build` once and commit the lock file.
+CI runs these on Ubuntu, macOS, Windows, Arch Linux, and AlmaLinux 9, plus a release smoke test / package check and a
+WebAssembly build check of the core. `--locked` means `Cargo.lock` must be committed; after changing a dependency,
+run `cargo build` once and commit the lock file.
 
 ## What every change needs
 
@@ -47,9 +54,10 @@ CI runs exactly these on Linux, Windows and macOS, plus a WebAssembly build chec
    changes, `spec/cli.md` for command changes, and add a line to `CHANGELOG.md`. Public items in the core need doc
    comments (the compiler enforces this).
 3. **Security first.** Anything that writes to HTML must escape text and attribute values, and every URL must pass
-   `is_safe_url`. Add a case to the hostile-input tests in `tests/suite/html_tests.rs`.
-4. **Tests for private helpers** may sit in a `#[cfg(test)]` module beside the code (the CLI's size-limit check
-   does); everything else is tested from `tests/`.
+   `is_safe_url`. Terminal output must pass `sanitize_terminal`, LSP hover output must escape Markdown, and input sizes
+   must stay bounded. Add a case to the hostile-input tests in `tests/suite/html_tests.rs` where relevant.
+4. **Tests for private helpers** may sit in a `#[cfg(test)]` module beside the code (for example, CLI size/terminal
+   escaping checks and LSP protocol limits); everything else is tested from `tests/` or `crates/docmark-lsp/tests/`.
 5. **No panics, no endless loops.** The parser must accept any UTF-8 text. `tests/suite/robustness_tests.rs` feeds it
    thousands of random documents; new syntax should appear in `PIECES` in `tests/lib.rs`.
 

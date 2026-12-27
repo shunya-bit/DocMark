@@ -9,6 +9,8 @@ docmark help               Show usage
 ```
 
 `-` as a file name means standard input. Run `docmark <command> --help` or `docmark help` for the option list.
+File names and diagnostic messages printed to the terminal escape control characters (C0, `DEL`, C1) as `\xNN` so
+untrusted input cannot emit ANSI escape sequences.
 
 ## Commands
 
@@ -31,9 +33,9 @@ produced when the document has errors, but the exit code reports them. See [html
 
 ### `ast`
 Prints the document tree as JSON (indented; `--compact` for one line). This is the same tree the library
-returns: every block and inline node has a `"type"` and a byte-offset `"span"`. The layout is described in
-[`docs/ast.md`](../docs/ast.md). Problems go to standard error.
-The JSON layout is not yet frozen, so it may still change before version 1.0.
+returns: root `"version": 1`, optional `"meta"`, and `"blocks"`, where every block and inline node has a `"type"`
+and a byte-offset `"span"`. The schema is frozen at version 1 and described in [`docs/ast.md`](../docs/ast.md).
+Problems go to standard error.
 
 ### `explain`
 `docmark explain DM010` prints what a code means and how to fix it. Without a code it lists them all.
