@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 
 /// Incoming JSON-RPC 2.0 message (either a request or a notification).
 #[derive(Debug, Clone, Deserialize)]
@@ -82,22 +82,56 @@ impl Response {
     }
 }
 
+/// Maximum allowed LSP message body size (8 MiB).
+pub const MAX_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
+/// Maximum allowed length for a single LSP header line (8 KiB).
+pub const MAX_HEADER_LINE_BYTES: usize = 8 * 1024;
+/// Maximum allowed aggregate size for all headers of one LSP message (64 KiB).
+pub const MAX_HEADER_TOTAL_BYTES: usize = 64 * 1024;
+
+fn read_bounded_line<R: BufRead>(
+    reader: &mut R,
+    buf: &mut Vec<u8>,
+    max_bytes: usize,
+) -> io::Result<usize> {
+    buf.clear();
+    let limit = (max_bytes as u64).saturating_add(1);
+    let read = reader.by_ref().take(limit).read_until(b'\n', buf)?;
+    if read > max_bytes {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "LSP header line exceeds maximum allowed size",
+        ));
+    }
+    Ok(read)
+}
+
 /// Read one `Content-Length`-framed JSON-RPC message from `reader`.
 ///
 /// Returns `Ok(None)` when EOF is reached before the next header block.
-/// Returns `io::ErrorKind::InvalidData` if the `Content-Length` header is
-/// missing, invalid, or if the message body is not valid JSON.
+/// Returns `io::ErrorKind::InvalidData` if the headers are missing, invalid,
+/// oversized, or if the message body is oversized or not valid JSON.
 pub fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<Request>> {
     let mut content_length: Option<usize> = None;
-    let mut header = String::new();
+    let mut total_header_bytes: usize = 0;
+    let mut raw_line = Vec::new();
 
     loop {
-        header.clear();
-        let bytes_read = reader.read_line(&mut header)?;
+        let bytes_read = read_bounded_line(reader, &mut raw_line, MAX_HEADER_LINE_BYTES)?;
         if bytes_read == 0 {
             return Ok(None);
         }
 
+        total_header_bytes = total_header_bytes.saturating_add(bytes_read);
+        if total_header_bytes > MAX_HEADER_TOTAL_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "LSP headers exceed maximum allowed size",
+            ));
+        }
+
+        let header = std::str::from_utf8(&raw_line)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid UTF-8 in header"))?;
         let trimmed = header.trim_end_matches(&['\r', '\n'][..]);
         if trimmed.is_empty() {
             break;
@@ -108,6 +142,12 @@ pub fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<Request>> {
                 let len = value.trim().parse::<usize>().map_err(|_| {
                     io::Error::new(io::ErrorKind::InvalidData, "invalid Content-Length header")
                 })?;
+                if len > MAX_MESSAGE_BYTES {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "Content-Length exceeds maximum allowed message size",
+                    ));
+                }
                 content_length = Some(len);
             }
         }
@@ -136,6 +176,7 @@ pub fn write_message<W: Write, T: Serialize>(writer: &mut W, msg: &T) -> io::Res
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
     use serde_json::json;
 
@@ -185,6 +226,36 @@ mod tests {
     fn rejects_non_numeric_content_length() {
         let raw = b"Content-Length: abc\r\n\r\n{}";
         let mut cursor = io::Cursor::new(&raw[..]);
+        let err = read_message(&mut cursor).expect_err("expected error");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn rejects_missing_content_length_without_allocating() {
+        let raw = b"Content-Length: 99999999999999\r\n\r\n{}";
+        let mut cursor = io::Cursor::new(&raw[..]);
+        let err = read_message(&mut cursor).expect_err("expected error");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn rejects_oversized_header_line() {
+        let mut raw = vec![b'A'; MAX_HEADER_LINE_BYTES + 16];
+        raw.extend_from_slice(b"\r\n\r\n{}");
+        let mut cursor = io::Cursor::new(raw);
+        let err = read_message(&mut cursor).expect_err("expected error");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn rejects_oversized_total_headers() {
+        let line = format!("X-Pad: {}\r\n", "a".repeat(2048));
+        let mut raw = String::new();
+        while raw.len() <= MAX_HEADER_TOTAL_BYTES {
+            raw.push_str(&line);
+        }
+        raw.push_str("Content-Length: 2\r\n\r\n{}");
+        let mut cursor = io::Cursor::new(raw.into_bytes());
         let err = read_message(&mut cursor).expect_err("expected error");
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     }

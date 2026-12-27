@@ -25,7 +25,7 @@ pub use habits::find_markdown_habits;
 pub use html::{render_html, render_html_with, HtmlOptions};
 pub use inline::parse_inlines;
 pub use lexer::{lex, Line, LineKind};
-pub use parser::parse;
+pub use parser::{check_source_len, parse, try_parse, SourceTooLarge, MAX_SOURCE_BYTES};
 pub use span::{LineCol, LineIndex, Span};
 pub use url::is_safe_url;
 pub use validator::validate;
