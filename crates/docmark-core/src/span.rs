@@ -38,10 +38,20 @@ pub struct LineCol {
     pub column: u32,
 }
 
+/// Byte stride between character-count checkpoints.
+const CHECKPOINT_STEP: usize = 256;
+
+/// Count UTF-8 scalar values starting inside `bytes` (leading bytes only).
+fn count_chars(bytes: &[u8]) -> usize {
+    bytes.iter().filter(|&&b| b & 0xC0 != 0x80).count()
+}
+
 /// Byte offset of every line start, built once per file.
 pub struct LineIndex<'a> {
     source: &'a str,
     line_starts: Vec<u32>,
+    /// Running character count at every [`CHECKPOINT_STEP`] byte boundary.
+    marks: Vec<usize>,
     /// Where line 1 really begins: after the byte-order mark, if any.
     first: usize,
 }
@@ -55,11 +65,24 @@ impl<'a> LineIndex<'a> {
         // Line 1 starts at `first`; every other line starts just after a '\n'.
         let mut line_starts = vec![first as u32];
         line_starts.extend(source.match_indices('\n').map(|(i, _)| i as u32 + 1));
+        let mut marks = Vec::with_capacity(source.len() / CHECKPOINT_STEP + 2);
+        marks.push(0);
+        for chunk in source.as_bytes().chunks(CHECKPOINT_STEP) {
+            let next = marks[marks.len() - 1] + count_chars(chunk);
+            marks.push(next);
+        }
         Self {
             source,
             line_starts,
+            marks,
             first,
         }
+    }
+
+    /// Count UTF-8 scalar values in `source[..offset]` in bounded time.
+    fn count_to(&self, offset: usize) -> usize {
+        let block = offset / CHECKPOINT_STEP;
+        self.marks[block] + count_chars(&self.source.as_bytes()[block * CHECKPOINT_STEP..offset])
     }
 
     /// Convert a byte offset to line/column. Out-of-range offsets are clamped.
@@ -72,7 +95,7 @@ impl<'a> LineIndex<'a> {
         // Binary search: how many lines start at or before this offset?
         let line = self.line_starts.partition_point(|&s| s as usize <= offset);
         let start = self.line_starts[line - 1] as usize;
-        let column = self.source[start..offset].chars().count() + 1;
+        let column = self.count_to(offset) - self.count_to(start) + 1;
         LineCol {
             line: line as u32,
             column: column as u32,

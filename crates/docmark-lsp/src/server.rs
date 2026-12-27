@@ -2,7 +2,9 @@
 
 use crate::features;
 use crate::position::{Position, Utf16Index};
-use crate::protocol::{read_message, write_message, Notification, Request, Response};
+use crate::protocol::{
+    read_message_or_skip, write_message, IncomingMessage, Notification, Request, Response,
+};
 use docmark_core::check;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -37,10 +39,19 @@ impl Server {
     /// Read framed JSON-RPC messages from `reader` and write replies to
     /// `writer` until `exit` or EOF is reached.
     pub fn run<R: BufRead, W: Write>(&mut self, reader: &mut R, writer: &mut W) -> io::Result<()> {
-        while let Some(req) = read_message(reader)? {
-            let should_exit = self.handle_message(req, writer)?;
-            if should_exit {
-                break;
+        loop {
+            match read_message_or_skip(reader)? {
+                IncomingMessage::Request(req) => {
+                    if self.handle_message(req, writer)? {
+                        break;
+                    }
+                }
+                IncomingMessage::Oversized => {
+                    // We cannot tell which document was updated, so drop all cached copies.
+                    self.documents.clear();
+                    self.total_bytes = 0;
+                }
+                IncomingMessage::Eof => break,
             }
         }
         Ok(())
@@ -70,7 +81,7 @@ impl Server {
                     write_message(writer, &Response::ok(id, result))?;
                 }
             }
-            "initialized" => {}
+            "initialized" | "" => {}
             "shutdown" => {
                 self.shutdown_requested = true;
                 if let Some(id) = req.id {
@@ -91,7 +102,12 @@ impl Server {
                 ) {
                     match self.store_document(uri, text) {
                         Ok(()) => self.publish_diagnostics(uri, writer)?,
-                        Err(msg) => self.publish_limit_error(uri, msg, writer)?,
+                        Err(msg) => {
+                            if let Some(old) = self.documents.remove(uri) {
+                                self.total_bytes = self.total_bytes.saturating_sub(old.len());
+                            }
+                            self.publish_limit_error(uri, msg, writer)?;
+                        }
                     }
                 }
             }
@@ -106,7 +122,12 @@ impl Server {
                 ) {
                     match self.store_document(uri, text) {
                         Ok(()) => self.publish_diagnostics(uri, writer)?,
-                        Err(msg) => self.publish_limit_error(uri, msg, writer)?,
+                        Err(msg) => {
+                            if let Some(old) = self.documents.remove(uri) {
+                                self.total_bytes = self.total_bytes.saturating_sub(old.len());
+                            }
+                            self.publish_limit_error(uri, msg, writer)?;
+                        }
                     }
                 }
             }
