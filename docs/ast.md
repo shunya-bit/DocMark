@@ -1,6 +1,6 @@
 # The document tree (JSON)
 
-`docmark ast file.dm` prints this tree, and the Rust types in `crates/docmark-core/src/ast.rs` are the same thing.
+`docmark ast file.dmk` prints this tree, and the Rust types in `crates/docmark-core/src/ast.rs` are the same thing.
 It is **not frozen yet**: the layout may still change before version 1.0 (see the changelog).
 
 ## Conventions

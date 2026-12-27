@@ -54,7 +54,7 @@ fn parse_all_messages(bytes: &[u8]) -> Vec<Value> {
 
 #[test]
 fn full_lifecycle_and_diagnostics() {
-    let uri = "file:///doc.dm";
+    let uri = "file:///doc.dmk";
     let (msgs, shutdown) = run_session(&[
         json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
         json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }),
@@ -147,7 +147,7 @@ fn unknown_request_returns_method_not_found() {
 
 #[test]
 fn definition_references_and_rename_over_protocol() {
-    let uri = "file:///links.dm";
+    let uri = "file:///links.dmk";
     let text = "# Intro {#intro}\n\nGo to [target](#target).\n\n## Target {#target}\n";
     let (msgs, _) = run_session(&[
         json!({

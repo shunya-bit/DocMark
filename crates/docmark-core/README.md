@@ -1,9 +1,9 @@
 # docmark-core
 
-The engine behind [DocMark](https://github.com/shunya-bit/DocMark): a document format (`.dm`) like Markdown, but strict,
+The engine behind [DocMark](https://github.com/shunya-bit/DocMark): a document format (`.dmk`) like Markdown, but strict,
 safe by default, and with precise errors.
 
-It parses `.dm` text into a typed tree, validates it, and renders safe HTML. Every node knows the exact bytes it came
+It parses `.dmk` text into a typed tree, validates it, and renders safe HTML. Every node knows the exact bytes it came
 from, every problem has a stable code (`DM010`, ...) and a line and column, and a document is always produced, even when
 it has errors. The only dependency is `serde`.
 

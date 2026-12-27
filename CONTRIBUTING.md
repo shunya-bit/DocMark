@@ -5,7 +5,7 @@ Thank you for helping. This page explains how the project is organised and what 
 ## The pipeline
 
 ```
-.dm text -> lexer -> block parser + inline parser -> tree (AST) -> validator -> outputs (HTML, JSON)
+.dmk text -> lexer -> block parser + inline parser -> tree (AST) -> validator -> outputs (HTML, JSON)
 ```
 
 Keep the stages separate: the lexer labels lines, the parsers build the tree, the validator checks things that need
@@ -57,7 +57,7 @@ CI runs exactly these on Linux, Windows and macOS, plus a WebAssembly build chec
 
 **Add an error code.** Add a variant to `Code` in `diagnostic.rs`, then fill in `ALL`, `title` and `explanation`
 (the compiler will point at the match arms). Add a row to `spec/errors.md` (a test checks both lists agree) and a
-fixture `tests/invalid/DMxxx_short_name.dm`; the fixture test reads the expected code from the file name.
+fixture `tests/invalid/DMxxx_short_name.dmk`; the fixture test reads the expected code from the file name.
 
 **Add a block type.** Add a `Block` variant in `ast.rs` (with doc comments), parse it in `parser.rs`, handle it in
 `validator.rs` and `html.rs`, add the arm to `block_spans` and `collect_inlines` in `tests/lib.rs`, then update the grammar and
@@ -77,8 +77,8 @@ explanation in `diagnostic.rs` and in `docs/syntax.md`.
 **Change the HTML output.** Refresh the golden files with `UPDATE_GOLDEN=1 cargo test --test html`, then read the
 diff of `tests/valid/*.html` before committing: it is the exact change users will see.
 
-**Add a fixture.** `tests/valid/NAME.dm` must check clean and needs a matching `NAME.html`.
-`tests/invalid/DMxxx_NAME.dm` must report the code in its name.
+**Add a fixture.** `tests/valid/NAME.dmk` must check clean and needs a matching `NAME.html`.
+`tests/invalid/DMxxx_NAME.dmk` must report the code in its name.
 
 ## Working style
 

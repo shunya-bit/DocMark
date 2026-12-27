@@ -88,7 +88,7 @@ jobs:
       - run: cargo build --workspace --release --locked
       - run: ./target/release/docmark --version
       - run: ./target/release/docmark check tests/valid
-      - run: ./target/release/docmark ast --compact tests/valid/sample.dm
+      - run: ./target/release/docmark ast --compact tests/valid/sample.dmk
       - run: cargo package -p docmark-core --locked
       #- run: cargo package -p docmark-cli --no-verify --locked
       # - run: cargo package -p docmark-lsp --no-verify --locked

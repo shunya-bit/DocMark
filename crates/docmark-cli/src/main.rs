@@ -19,7 +19,7 @@ fn main() -> ExitCode {
         &mut io::stderr().lock(),
     );
 
-    // A closed pipe (`docmark html a.dm | head`) is not worth an error message.
+    // A closed pipe (`docmark html a.dmk | head`) is not worth an error message.
     let _ = out.flush();
     ExitCode::from(code)
 }

@@ -1,4 +1,4 @@
-//! Language Server Protocol (LSP) server for DocMark (`.dm`) documents.
+//! Language Server Protocol (LSP) server for DocMark (`.dmk`) documents.
 //!
 //! This crate exposes a reusable library (`docmark_lsp`) and a thin binary
 //! (`docmark-lsp`) that communicate over standard input and output using

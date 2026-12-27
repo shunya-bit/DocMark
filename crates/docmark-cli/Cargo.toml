@@ -3,7 +3,7 @@
 # src/main.rs is only a thin wrapper.
 [package]
 name = "docmark-cli"
-description = "The docmark command: check, render to HTML and inspect DocMark (.dm) documents."
+description = "The docmark command: check, render to HTML and inspect DocMark (.dmk) documents."
 readme = "README.md"
 version.workspace = true
 edition.workspace = true

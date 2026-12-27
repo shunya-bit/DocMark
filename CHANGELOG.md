@@ -50,7 +50,7 @@ All notable changes are listed here. DocMark is pre-1.0, so the syntax and the J
   Older JSON without `alignments` still loads.
 
 ### Fixed
-- `docmark check` on a folder whose only content is unreadable no longer adds a misleading "no .dm files found".
+- `docmark check` on a folder whose only content is unreadable no longer adds a misleading "no .dmk files found".
 - A `+++` line no longer splits paragraphs outside `:::columns`.
 - Blocks and quotes nested past the depth limit no longer leak their contents into the blocks around them or lose
   their text: raw blocks are unaffected by the limit, and deeper containers are kept as code with `DM012`.
@@ -60,7 +60,7 @@ All notable changes are listed here. DocMark is pre-1.0, so the syntax and the J
 - A late `@meta` header is kept when there is no early one, as `docmark explain DM001` always said.
 - Attribute pairs must be separated by spaces (tabs were accepted); `@meta` keys follow the attribute key rule.
 - The callout background has a fallback for browsers without `color-mix()`.
-- `docmark check` accepts `.DM` and other capitalisations of the extension.
+- `docmark check` accepts `.DMK` and other capitalisations of the extension.
 - `docmark check - -` is now a usage error instead of silently reading nothing the second time.
 - `tests/Cargo.toml` no longer lists an unused dependency; generated `page.html` is ignored by git.
 

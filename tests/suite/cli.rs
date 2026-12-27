@@ -102,9 +102,9 @@ fn input_that_cannot_be_used_exits_with_2() {
     assert_eq!(code, EXIT_FAILURE);
     assert!(err.contains("not valid UTF-8"), "{err}");
 
-    let (code, _, err) = run(&["check", "no/such/file.dm"], b"");
+    let (code, _, err) = run(&["check", "no/such/file.dmk"], b"");
     assert_eq!(code, EXIT_FAILURE);
-    assert!(err.contains("no/such/file.dm"), "{err}");
+    assert!(err.contains("no/such/file.dmk"), "{err}");
 }
 
 // ---------------------------------------------------------------------
@@ -143,19 +143,19 @@ fn warnings_fail_only_with_deny_warnings() {
 #[test]
 fn check_walks_folders_and_skips_hidden_ones() {
     let dir = TempDir::new("walk");
-    dir.write("good.dm", "# Fine\n");
-    let bad = dir.write("sub/deeper/bad.dm", ":::code\nx\n");
-    dir.write("notes.txt", ":::code\n"); // not a .dm file
-    dir.write(".hidden/skipped.dm", ":::code\n"); // hidden folder
-    dir.write("target/skipped.dm", ":::code\n"); // build folder
+    dir.write("good.dmk", "# Fine\n");
+    let bad = dir.write("sub/deeper/bad.dmk", ":::code\nx\n");
+    dir.write("notes.txt", ":::code\n"); // not a .dmk file
+    dir.write(".hidden/skipped.dmk", ":::code\n"); // hidden folder
+    dir.write("target/skipped.dmk", ":::code\n"); // build folder
 
     let (code, out, _) = run(&["check", dir.path().to_str().expect("utf-8 path")], b"");
     assert_eq!(code, EXIT_PROBLEMS);
     assert!(out.contains("checked 2 file(s): 1 error(s)"), "{out}");
     assert!(out.contains(&format!("{bad}:1:1: error[DM010]")), "{out}");
 
-    // The .dm extension may be written in capitals.
-    dir.write("SHOUT.DM", ":::code\nx\n");
+    // The .dmk extension may be written in capitals.
+    dir.write("SHOUT.DMK", ":::code\nx\n");
     let (_, out, _) = run(&["check", dir.path().to_str().expect("utf-8 path")], b"");
     assert!(out.contains("checked 3 file(s): 2 error(s)"), "{out}");
 
@@ -163,7 +163,7 @@ fn check_walks_folders_and_skips_hidden_ones() {
     let empty = TempDir::new("empty");
     let (code, _, err) = run(&["check", empty.path().to_str().expect("utf-8 path")], b"");
     assert_eq!(code, EXIT_FAILURE);
-    assert!(err.contains("no .dm files found"), "{err}");
+    assert!(err.contains("no .dmk files found"), "{err}");
 }
 
 // ---------------------------------------------------------------------
@@ -290,9 +290,9 @@ fn unreadable_entries_are_reported_and_fail_the_check() {
     use std::os::unix::fs::PermissionsExt;
 
     let dir = TempDir::new("unreadable");
-    dir.write("good.dm", "# Fine\n");
-    let secret_file = dir.write("secret.dm", "# Hidden\n");
-    dir.write("locked/inside.dm", "# Inside\n");
+    dir.write("good.dmk", "# Fine\n");
+    let secret_file = dir.write("secret.dmk", "# Hidden\n");
+    dir.write("locked/inside.dmk", "# Inside\n");
     let locked_dir = dir.path().join("locked");
     let set_mode = |path: &str, mode: u32| {
         fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("set permissions");
@@ -314,7 +314,7 @@ fn unreadable_entries_are_reported_and_fail_the_check() {
     let (code, out, err) = result;
     assert_eq!(code, EXIT_FAILURE, "an incomplete check must not pass");
     assert!(err.contains("cannot read folder"), "{err}");
-    assert!(err.contains("secret.dm"), "{err}");
+    assert!(err.contains("secret.dmk"), "{err}");
     // The readable file was still checked.
     assert!(out.contains("checked 2 file(s)"), "{out}");
 }
@@ -325,7 +325,7 @@ fn a_folder_with_only_unreadable_entries_gives_one_clear_message() {
     use std::os::unix::fs::PermissionsExt;
 
     let dir = TempDir::new("only-unreadable");
-    dir.write("locked/inside.dm", "# Inside\n");
+    dir.write("locked/inside.dmk", "# Inside\n");
     let locked = dir.path().join("locked");
     let locked_name = locked.to_str().expect("utf-8 path").to_string();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("set permissions");
@@ -343,7 +343,7 @@ fn a_folder_with_only_unreadable_entries_gives_one_clear_message() {
     assert!(err.contains("cannot read folder"), "{err}");
     assert!(err.contains(&locked_name), "{err}");
     // The folder problem is the whole story: no second, misleading message.
-    assert!(!err.contains("no .dm files found"), "{err}");
+    assert!(!err.contains("no .dmk files found"), "{err}");
     assert!(out.is_empty(), "{out}");
 }
 

@@ -704,7 +704,7 @@ Helpful text.
     fn resolves_definition_and_references() {
         let (doc, _) = check(SAMPLE);
         let idx = Utf16Index::new(SAMPLE);
-        let uri = "file:///sample.dm";
+        let uri = "file:///sample.dmk";
         // Cursor inside `[details](#details)` on line 6.
         let pos = Position {
             line: 6,
@@ -726,7 +726,7 @@ Helpful text.
     fn renames_declaration_and_links() {
         let (doc, _) = check(SAMPLE);
         let idx = Utf16Index::new(SAMPLE);
-        let uri = "file:///sample.dm";
+        let uri = "file:///sample.dmk";
         let pos = Position {
             line: 8,
             character: 5,

@@ -17,7 +17,7 @@ fn default_schema_version() -> u32 {
     SCHEMA_VERSION
 }
 
-/// Root of the tree: one `.dm` file becomes one `Document`.
+/// Root of the tree: one `.dmk` file becomes one `Document`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Document {
     /// Schema version of the AST JSON layout. Missing in older JSON defaults to `1`.

@@ -1,6 +1,6 @@
 //! HTML renderer tests: exact output, security and random input.
 //!
-//! Golden files: `tests/valid/NAME.dm` is rendered (body only) and compared
+//! Golden files: `tests/valid/NAME.dmk` is rendered (body only) and compared
 //! with `tests/valid/NAME.html`. After an intended change to the output,
 //! regenerate them with:  UPDATE_GOLDEN=1 cargo test --test html
 
@@ -28,7 +28,7 @@ fn golden_files_match() {
     let update = std::env::var_os("UPDATE_GOLDEN").is_some();
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("valid");
     for (name, text) in fixtures("valid") {
-        let path = dir.join(name.replace(".dm", ".html"));
+        let path = dir.join(name.replace(".dmk", ".html"));
         let actual = html(&text);
         if update {
             fs::write(&path, &actual).expect("write golden file");

@@ -44,7 +44,7 @@ DocMark is released as two separate products that share one repository.
 
 | | **DocMark** (the format and its tools) | **DocMark Studio** (the desktop app) |
 |---|---|---|
-| What | The `.dm` format with its written specification, and the tools that work with it | A notes app for writing and linking `.dm` notes |
+| What | The `.dmk` format with its written specification, and the tools that work with it | A notes app for writing and linking `.dmk` notes |
 | Parts | The Rust library, the `docmark` command, the language server for every editor, the browser playground, the workspace and nurallink libraries | Editor, live preview, file tree, search, backlinks, graph |
 | Users | Writers using any editor, developers, CI pipelines, other programs | People who want a ready-made notes app |
 | Released as | crates.io, plain downloads, package managers | Installers for each system |
@@ -95,7 +95,7 @@ A first public release. It promises nothing stable: the syntax and the JSON may 
 | 1.3 | **A real-use pass.** Write the project's own README and a small docs folder in DocMark, and hand-convert several real Markdown documents. Record every problem. | Every problem found is fixed or consciously deferred in this document. |
 | 1.4 | **Release pipeline.** Pushing a version tag builds `docmark` for Linux, macOS and Windows, with SHA-256 checksums, onto a GitHub Release. | A test run produces downloads whose checksums verify. |
 | 1.5 | **Repository and user documentation.** Install instructions, GitHub's private vulnerability reporting (the security policy relies on it), issue templates. | A newcomer can install and try DocMark from the README alone. |
-| 1.6 | **Release.** Confirm the names (`docmark`, `.dm`), date the changelog, tag `v0.1.0`, publish `docmark-core` and then `docmark-cli`, write the release notes. | `cargo install docmark-cli` works on a machine that has never seen the project. |
+| 1.6 | **Release.** Confirm the names (`docmark`, `.dmk`), date the changelog, tag `v0.1.0`, publish `docmark-core` and then `docmark-cli`, write the release notes. | `cargo install docmark-cli` works on a machine that has never seen the project. |
 
 ## Phase 2: 0.2, authoring tools
 
@@ -148,7 +148,7 @@ These were made on your behalf to keep the plan moving. Say so if you want any o
 | Decision | Why |
 |----------|-----|
 | Blocks inside list items belong to 0.1.0 (step 1.2) | The importer and formatter must know the final syntax, and list items are already objects, so the JSON shape stays the same. |
-| Keep the names `docmark` and `.dm` for now, and re-check at step 1.6 | The crate names looked free on crates.io when checked; `.dm` may also be used by another language (BYOND's DreamMaker), so editors could guess wrong. |
+| Keep the names `docmark` and `.dmk` for now, and re-check at step 1.6 | The crate names looked free on crates.io when checked; `.dmk` may also be used by another language (BYOND's DreamMaker), so editors could guess wrong. |
 | Release 0.1.0 before building the app | Otherwise the syntax keeps shifting under the app. |
 | The app uses the workspace library directly; the language server is for other editors | One engine, no work done twice. |
 | No VS Code extension for now | The language server serves other editors; VS Code needs a small wrapper that can be added later. |

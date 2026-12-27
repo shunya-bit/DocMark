@@ -10,7 +10,7 @@ fn codes(source: &str) -> Vec<Code> {
 
 #[test]
 fn sample_file_parses_cleanly() {
-    let (doc, errors) = parse(include_str!("../valid/sample.dm"));
+    let (doc, errors) = parse(include_str!("../valid/sample.dmk"));
     assert!(errors.is_empty(), "{errors:?}");
     let meta = doc.meta.expect("meta");
     assert_eq!(meta.entries["title"], MetaValue::String("Demo".into()));
