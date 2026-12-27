@@ -83,7 +83,7 @@ fn display(path: &str) -> &str {
 
 /// Escape control characters (C0, DEL, C1) so untrusted names and messages
 /// cannot emit ANSI escape sequences or manipulate terminal output.
-fn sanitize_terminal(text: &str) -> String {
+pub(crate) fn sanitize_terminal(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         let code = c as u32;
@@ -94,6 +94,15 @@ fn sanitize_terminal(text: &str) -> String {
         }
     }
     out
+}
+
+/// Treat `BrokenPipe` as non-fatal so `check` still counts errors and returns
+/// the right exit code when piped into commands like `head`.
+fn ignore_pipe(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        other => other,
+    }
 }
 
 /// The largest source the core accepts: its spans are 32-bit.
@@ -152,7 +161,7 @@ fn report(
     let (mut errors, mut warnings) = (0, 0);
     for problem in problems {
         let rendered = sanitize_terminal(&problem.render(&index));
-        writeln!(out, "{safe_name}:{rendered}")?;
+        ignore_pipe(writeln!(out, "{safe_name}:{rendered}"))?;
         match problem.severity {
             Severity::Error => errors += 1,
             Severity::Warning => warnings += 1,
@@ -250,7 +259,7 @@ pub fn check(
     let mut unreadable = Vec::new();
     let files = collect_files(&args.paths, &mut unreadable)?;
     for message in &unreadable {
-        writeln!(err, "error: {message}")?;
+        writeln!(err, "error: {}", sanitize_terminal(message))?;
     }
     if files.is_empty() {
         // Unreadable entries were already reported above; do not add a
@@ -267,7 +276,7 @@ pub fn check(
             Ok(source) => source,
             // Report it, keep checking the others, and fail at the end.
             Err(CliError::Failure(message)) => {
-                writeln!(err, "error: {message}")?;
+                writeln!(err, "error: {}", sanitize_terminal(&message))?;
                 unreadable.push(message);
                 continue;
             }
@@ -279,11 +288,11 @@ pub fn check(
         warnings += w;
     }
 
-    writeln!(
+    ignore_pipe(writeln!(
         out,
         "checked {} file(s): {errors} error(s), {warnings} warning(s)",
         files.len()
-    )?;
+    ))?;
     // Something that could not be read means the check is incomplete: exit 2.
     if !unreadable.is_empty() {
         return Ok(EXIT_FAILURE);
@@ -301,6 +310,18 @@ pub fn html(
 ) -> Result<u8, CliError> {
     let args = parse_args(args, &["--fragment"], true)?;
     let path = single_path(&args, "html")?;
+    if let Some(file) = &args.output {
+        if path != "-"
+            && matches!(
+                (fs::canonicalize(path), fs::canonicalize(file)),
+                (Ok(a), Ok(b)) if a == b
+            )
+        {
+            return Err(CliError::Failure(
+                "output would overwrite the input file".into(),
+            ));
+        }
+    }
     let source = read_source(path, stdin)?;
 
     let (doc, problems) = check_source(&source);
@@ -407,5 +428,66 @@ mod tests {
             let code = c as u32;
             code > 0x1F && !(0x7F..=0x9F).contains(&code)
         }));
+    }
+
+    struct BrokenPipeWriter;
+
+    impl Write for BrokenPipeWriter {
+        fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "broken pipe"))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::new(io::ErrorKind::BrokenPipe, "broken pipe"))
+        }
+    }
+
+    #[test]
+    fn broken_pipe_preserves_problem_exit_code() {
+        let path = std::env::temp_dir().join(format!("docmark-pipe-{}.dmk", std::process::id()));
+        fs::write(&path, ":::unknown\nhi\n:::\n").expect("write file");
+        let args = vec![path.to_string_lossy().into_owned()];
+        let mut stdin: &[u8] = b"";
+        let mut err = Vec::new();
+        let code =
+            check(&args, &mut stdin, &mut BrokenPipeWriter, &mut err).expect("should finish");
+        let _ = fs::remove_file(&path);
+        assert_eq!(code, EXIT_PROBLEMS);
+    }
+
+    #[test]
+    fn html_refuses_to_overwrite_input_file() {
+        let path = std::env::temp_dir().join(format!("docmark-same-{}.dmk", std::process::id()));
+        fs::write(&path, "# Hi\n").expect("write file");
+        let name = path.to_string_lossy().into_owned();
+        let args = vec![name.clone(), "-o".into(), name];
+        let mut stdin: &[u8] = b"";
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let result = html(&args, &mut stdin, &mut out, &mut err);
+        let content = fs::read_to_string(&path).expect("read file");
+        let _ = fs::remove_file(&path);
+        assert!(matches!(
+            result,
+            Err(CliError::Failure(m)) if m.contains("overwrite")
+        ));
+        assert_eq!(content, "# Hi\n");
+    }
+
+    #[test]
+    fn check_sanitizes_read_error_messages() {
+        let dirty_name = format!("missing-\x1b[31mred-{}.dmk", std::process::id());
+        let args = vec![dirty_name];
+        let mut stdin: &[u8] = b"";
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let res = check(&args, &mut stdin, &mut out, &mut err);
+        if let Err(CliError::Failure(msg)) = res {
+            let safe = sanitize_terminal(&msg);
+            assert!(safe.contains(r"\x1b[31m"));
+            assert!(!safe.contains('\x1b'));
+        } else {
+            panic!("expected failure for missing file");
+        }
     }
 }

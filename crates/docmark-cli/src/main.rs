@@ -19,7 +19,11 @@ fn main() -> ExitCode {
         &mut io::stderr().lock(),
     );
 
-    // A closed pipe (`docmark html a.dmk | head`) is not worth an error message.
-    let _ = out.flush();
+    if let Err(e) = out.flush() {
+        if e.kind() != io::ErrorKind::BrokenPipe {
+            eprintln!("error: cannot write output: {e}");
+            return ExitCode::from(docmark_cli::EXIT_FAILURE);
+        }
+    }
     ExitCode::from(code)
 }
