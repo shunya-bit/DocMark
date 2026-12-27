@@ -133,12 +133,15 @@ pub fn hover(
         }
         match inline {
             Inline::Link { url, span, .. } if contains(*span, offset) => {
-                let mut md = format!("**Link**: `{url}`");
+                let mut md = format!("**Link**: {}", markdown_code_span(url));
                 if !is_safe_url(url) {
                     md.push_str("\n\nWarning: blocked URL scheme (not rendered in HTML).");
                 } else if let Some(anchor) = url.strip_prefix('#') {
                     if let Some((_, heading_title, _)) = find_heading(doc, anchor) {
-                        md.push_str(&format!("\n\nJumps to heading: **{heading_title}**"));
+                        md.push_str(&format!(
+                            "\n\nJumps to heading: **{}**",
+                            escape_markdown(&heading_title)
+                        ));
                     } else {
                         md.push_str("\n\nWarning: no heading with this `{#id}` in document.");
                     }
@@ -154,7 +157,11 @@ pub fn hover(
                 } else {
                     "blocked scheme"
                 };
-                let md = format!("**Image**: `{url}` ({safety})\n\nAlt: {alt}");
+                let md = format!(
+                    "**Image**: {} ({safety})\n\nAlt: {}",
+                    markdown_code_span(url),
+                    escape_markdown(alt)
+                );
                 found = Some(json!({
                     "contents": { "kind": "markdown", "value": md },
                     "range": index.to_range(*span),
@@ -178,10 +185,10 @@ pub fn hover(
                 inlines,
                 span,
             } if contains(*span, offset) => {
-                let title = inlines_to_plain_text(inlines);
+                let title = escape_markdown(&inlines_to_plain_text(inlines));
                 let id_line = id
                     .as_deref()
-                    .map(|i| format!("\n\nAnchor: `#{i}`"))
+                    .map(|i| format!("\n\nAnchor: {}", markdown_code_span(&format!("#{i}"))))
                     .unwrap_or_default();
                 let md = format!("**Heading (H{level})**: {title}{id_line}");
                 found = Some(json!({
@@ -193,8 +200,8 @@ pub fn hover(
                 kind, title, span, ..
             } if contains(*span, offset) => {
                 let kind_name = callout_name(*kind);
-                let label = title.as_deref().unwrap_or(kind_name);
-                let md = format!("**Callout** (`{kind_name}`): {label}");
+                let label = escape_markdown(title.as_deref().unwrap_or(kind_name));
+                let md = format!("**Callout** ({}): {label}", markdown_code_span(kind_name));
                 found = Some(json!({
                     "contents": { "kind": "markdown", "value": md },
                     "range": index.to_range(*span),
@@ -206,9 +213,9 @@ pub fn hover(
                 let lang_s = lang.as_deref().unwrap_or("plain");
                 let file_s = file
                     .as_deref()
-                    .map(|f| format!(" ({f})"))
+                    .map(|f| format!(" ({})", escape_markdown(f)))
                     .unwrap_or_default();
-                let md = format!("**Code block** (`{lang_s}`){file_s}");
+                let md = format!("**Code block** ({}){file_s}", markdown_code_span(lang_s));
                 found = Some(json!({
                     "contents": { "kind": "markdown", "value": md },
                     "range": index.to_range(*span),
@@ -592,6 +599,68 @@ fn inlines_to_plain_text(inlines: &[Inline]) -> String {
         }
     }
     out
+}
+
+fn escape_markdown(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for c in input.chars() {
+        if c.is_control() {
+            out.push(' ');
+            continue;
+        }
+        if matches!(
+            c,
+            '\\' | '`'
+                | '*'
+                | '_'
+                | '{'
+                | '}'
+                | '['
+                | ']'
+                | '<'
+                | '>'
+                | '('
+                | ')'
+                | '#'
+                | '+'
+                | '-'
+                | '.'
+                | '!'
+                | '|'
+                | '~'
+        ) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn markdown_code_span(input: &str) -> String {
+    let cleaned: String = input
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let mut max_run = 0usize;
+    let mut cur_run = 0usize;
+    for c in cleaned.chars() {
+        if c == '`' {
+            cur_run += 1;
+            max_run = max_run.max(cur_run);
+        } else {
+            cur_run = 0;
+        }
+    }
+    let fence = "`".repeat(max_run + 1);
+    let needs_pad = cleaned.starts_with('`')
+        || cleaned.ends_with('`')
+        || cleaned.starts_with(' ')
+        || cleaned.ends_with(' ');
+    if needs_pad {
+        format!("{fence} {cleaned} {fence}")
+    } else {
+        format!("{fence}{cleaned}{fence}")
+    }
 }
 
 #[cfg(test)]

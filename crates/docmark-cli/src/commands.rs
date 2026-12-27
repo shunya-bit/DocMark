@@ -81,6 +81,21 @@ fn display(path: &str) -> &str {
     }
 }
 
+/// Escape control characters (C0, DEL, C1) so untrusted names and messages
+/// cannot emit ANSI escape sequences or manipulate terminal output.
+fn sanitize_terminal(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        let code = c as u32;
+        if code <= 0x1F || (0x7F..=0x9F).contains(&code) {
+            out.push_str(&format!("\\x{code:02x}"));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// The largest source the core accepts: its spans are 32-bit.
 const MAX_SOURCE: u64 = u32::MAX as u64;
 
@@ -133,9 +148,11 @@ fn report(
     problems: &[Diagnostic],
 ) -> io::Result<(usize, usize)> {
     let index = LineIndex::new(source);
+    let safe_name = sanitize_terminal(name);
     let (mut errors, mut warnings) = (0, 0);
     for problem in problems {
-        writeln!(out, "{name}:{}", problem.render(&index))?;
+        let rendered = sanitize_terminal(&problem.render(&index));
+        writeln!(out, "{safe_name}:{rendered}")?;
         match problem.severity {
             Severity::Error => errors += 1,
             Severity::Warning => warnings += 1,
@@ -379,5 +396,16 @@ mod tests {
         let refused = read_limited(&name, &mut none, 5);
         let _ = fs::remove_file(&path);
         assert!(matches!(refused, Err(CliError::Failure(m)) if m.contains("too large")));
+    }
+
+    #[test]
+    fn sanitize_terminal_escapes_control_and_ansi_sequences() {
+        let dirty = "a\x1b[31mred\x07\r\n\x7f\u{009b}2J.dm";
+        let clean = sanitize_terminal(dirty);
+        assert_eq!(clean, r"a\x1b[31mred\x07\x0d\x0a\x7f\x9b2J.dm");
+        assert!(clean.chars().all(|c| {
+            let code = c as u32;
+            code > 0x1F && !(0x7F..=0x9F).contains(&code)
+        }));
     }
 }

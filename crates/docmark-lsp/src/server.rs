@@ -8,10 +8,18 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 
+/// Maximum number of simultaneously open documents stored by the server.
+pub const MAX_OPEN_DOCUMENTS: usize = 128;
+/// Maximum byte length allowed for a single open document (4 MiB).
+pub const MAX_DOCUMENT_BYTES: usize = 4 * 1024 * 1024;
+/// Maximum aggregate byte length allowed across all open documents (32 MiB).
+pub const MAX_TOTAL_DOCUMENT_BYTES: usize = 32 * 1024 * 1024;
+
 /// In-memory document store and JSON-RPC request dispatcher.
 #[derive(Default)]
 pub struct Server {
     documents: HashMap<String, String>,
+    total_bytes: usize,
     shutdown_requested: bool,
 }
 
@@ -81,8 +89,10 @@ impl Server {
                         .pointer("/textDocument/text")
                         .and_then(Value::as_str),
                 ) {
-                    self.documents.insert(uri.to_string(), text.to_string());
-                    self.publish_diagnostics(uri, writer)?;
+                    match self.store_document(uri, text) {
+                        Ok(()) => self.publish_diagnostics(uri, writer)?,
+                        Err(msg) => self.publish_limit_error(uri, msg, writer)?,
+                    }
                 }
             }
             "textDocument/didChange" => {
@@ -94,8 +104,10 @@ impl Server {
                         .pointer("/contentChanges/0/text")
                         .and_then(Value::as_str),
                 ) {
-                    self.documents.insert(uri.to_string(), text.to_string());
-                    self.publish_diagnostics(uri, writer)?;
+                    match self.store_document(uri, text) {
+                        Ok(()) => self.publish_diagnostics(uri, writer)?,
+                        Err(msg) => self.publish_limit_error(uri, msg, writer)?,
+                    }
                 }
             }
             "textDocument/didClose" => {
@@ -104,7 +116,9 @@ impl Server {
                     .pointer("/textDocument/uri")
                     .and_then(Value::as_str)
                 {
-                    self.documents.remove(uri);
+                    if let Some(removed) = self.documents.remove(uri) {
+                        self.total_bytes = self.total_bytes.saturating_sub(removed.len());
+                    }
                     let notice = Notification {
                         jsonrpc: "2.0",
                         method: "textDocument/publishDiagnostics",
@@ -236,6 +250,54 @@ impl Server {
             params: json!({
                 "uri": uri,
                 "diagnostics": features::lsp_diagnostics(&diags, &idx),
+            }),
+        };
+        write_message(writer, &notice)
+    }
+
+    fn store_document(&mut self, uri: &str, text: &str) -> Result<(), &'static str> {
+        if text.len() > MAX_DOCUMENT_BYTES {
+            return Err("document exceeds maximum allowed size (4 MiB)");
+        }
+        let old_len = self.documents.get(uri).map_or(0, String::len);
+        if old_len == 0
+            && !self.documents.contains_key(uri)
+            && self.documents.len() >= MAX_OPEN_DOCUMENTS
+        {
+            return Err("maximum number of open documents reached");
+        }
+        let new_total = self
+            .total_bytes
+            .saturating_sub(old_len)
+            .saturating_add(text.len());
+        if new_total > MAX_TOTAL_DOCUMENT_BYTES {
+            return Err("total open document memory limit exceeded (32 MiB)");
+        }
+        self.documents.insert(uri.to_string(), text.to_string());
+        self.total_bytes = new_total;
+        Ok(())
+    }
+
+    fn publish_limit_error<W: Write>(
+        &self,
+        uri: &str,
+        message: &str,
+        writer: &mut W,
+    ) -> io::Result<()> {
+        let notice = Notification {
+            jsonrpc: "2.0",
+            method: "textDocument/publishDiagnostics",
+            params: json!({
+                "uri": uri,
+                "diagnostics": [{
+                    "range": {
+                        "start": { "line": 0, "character": 0 },
+                        "end": { "line": 0, "character": 0 },
+                    },
+                    "severity": 1,
+                    "source": "docmark",
+                    "message": message,
+                }],
             }),
         };
         write_message(writer, &notice)

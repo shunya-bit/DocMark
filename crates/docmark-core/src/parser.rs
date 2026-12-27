@@ -15,12 +15,45 @@ use std::collections::BTreeMap;
 /// Limit on nested blocks, so hostile input cannot overflow the stack.
 const MAX_DEPTH: usize = 32;
 
-/// Parse a whole file. Always returns a tree, plus any problems found.
-///
-/// # Panics
-/// If the source is larger than `u32::MAX` bytes (4 GiB).
-pub fn parse(source: &str) -> (Document, Vec<Diagnostic>) {
-    assert!(u32::try_from(source.len()).is_ok(), "file is too large");
+/// Maximum supported source size in bytes (spans use 32-bit offsets).
+pub const MAX_SOURCE_BYTES: usize = u32::MAX as usize;
+
+/// Error returned when input exceeds [`MAX_SOURCE_BYTES`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SourceTooLarge {
+    /// Actual byte length of the rejected input.
+    pub len: usize,
+    /// Maximum supported byte length.
+    pub limit: usize,
+}
+
+impl std::fmt::Display for SourceTooLarge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "file is too large ({} bytes; limit is {} bytes)",
+            self.len, self.limit
+        )
+    }
+}
+
+impl std::error::Error for SourceTooLarge {}
+
+/// Validate that a source length fits within 32-bit [`Span`] offsets.
+pub fn check_source_len(len: usize) -> Result<(), SourceTooLarge> {
+    if len <= MAX_SOURCE_BYTES {
+        Ok(())
+    } else {
+        Err(SourceTooLarge {
+            len,
+            limit: MAX_SOURCE_BYTES,
+        })
+    }
+}
+
+/// Parse a whole file, returning [`SourceTooLarge`] if it exceeds [`MAX_SOURCE_BYTES`].
+pub fn try_parse(source: &str) -> Result<(Document, Vec<Diagnostic>), SourceTooLarge> {
+    check_source_len(source.len())?;
     let mut parser = Parser {
         source,
         lines: lex(source),
@@ -48,14 +81,36 @@ pub fn parse(source: &str) -> (Document, Vec<Diagnostic>) {
     if meta.is_none() {
         meta = parser.late_meta.take();
     }
-    (
+    Ok((
         Document {
             version: SCHEMA_VERSION,
             meta,
             blocks,
         },
         parser.diagnostics,
-    )
+    ))
+}
+
+/// Parse a whole file. Always returns a tree, plus any problems found.
+///
+/// If the source exceeds [`MAX_SOURCE_BYTES`], returns an empty document with
+/// an error diagnostic instead of panicking.
+pub fn parse(source: &str) -> (Document, Vec<Diagnostic>) {
+    match try_parse(source) {
+        Ok(result) => result,
+        Err(err) => (
+            Document {
+                version: SCHEMA_VERSION,
+                meta: None,
+                blocks: Vec::new(),
+            },
+            vec![Diagnostic::error(
+                Code::DM012,
+                err.to_string(),
+                Span::new(0, 0),
+            )],
+        ),
+    }
 }
 
 struct Parser<'a> {
@@ -911,4 +966,23 @@ fn alignment_of(cell: &str) -> Alignment {
 /// Characters allowed in attribute and `@meta` keys.
 fn is_key_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '-' || c == '_'
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn check_source_len_accepts_limit() {
+        assert!(check_source_len(0).is_ok());
+        assert!(check_source_len(MAX_SOURCE_BYTES).is_ok());
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn check_source_len_rejects_above_limit() {
+        let err = check_source_len(MAX_SOURCE_BYTES + 1).expect_err("should reject oversized len");
+        assert_eq!(err.len, MAX_SOURCE_BYTES + 1);
+        assert_eq!(err.limit, MAX_SOURCE_BYTES);
+    }
 }
