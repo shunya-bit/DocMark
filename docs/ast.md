@@ -1,7 +1,8 @@
 # The document tree (JSON)
 
 `docmark ast file.dmk` prints this tree, and the Rust types in `crates/docmark-core/src/ast.rs` are the same thing.
-It is **not frozen yet**: the layout may still change before version 1.0 (see the changelog).
+The JSON schema is **frozen at version 1** (`SCHEMA_VERSION = 1`). Backwards-incompatible changes require bumping
+`version`.
 
 ## Conventions
 
@@ -10,11 +11,16 @@ It is **not frozen yet**: the layout may still change before version 1.0 (see th
 * A byte-order mark at the start of a file is skipped, but offsets still count it.
 * Every block and inline node has a `"type"` in `snake_case`.
 * Field order in the files is stable, and map keys (such as `@meta`) are sorted.
+* When deserializing older JSON without a `version` field, `version` defaults to `1`.
 
 ## Document
 
 ```json
-{ "meta": { "entries": { "title": "Demo", "tags": ["a"] }, "span": {...} }, "blocks": [ ... ] }
+{
+  "version": 1,
+  "meta": { "entries": { "title": "Demo", "tags": ["a"] }, "span": { "start": 0, "end": 30 } },
+  "blocks": [ ... ]
+}
 ```
 
 `meta` is `null` without a header. Values are strings, finite numbers, booleans or lists of strings.
@@ -55,7 +61,8 @@ allowed URLs, and the validator warns (`DM040`) about the rest.
 For `Hi **you**` on line 1:
 
 ```json
-{ "meta": null,
+{ "version": 1,
+  "meta": null,
   "blocks": [ { "type": "paragraph",
     "inlines": [ { "type": "text", "text": "Hi ", "span": { "start": 0, "end": 3 } },
                  { "type": "bold",

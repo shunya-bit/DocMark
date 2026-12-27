@@ -1,10 +1,10 @@
 # Changelog
 
-All notable changes are listed here. DocMark is pre-1.0, so the syntax and the JSON shape may still change.
+All notable changes are listed here. DocMark's AST JSON schema is frozen at version 1 (`"version": 1`).
 
 ## Unreleased
 
-### Breaking changes to the JSON tree (pre-1.0)
+### Breaking changes to the JSON tree (pre-1.0, before AST v1 freeze)
 - **Every inline node now has a `span`**, so a warning can point at the exact link or image instead of the whole
   paragraph. Inline nodes are now objects with named fields (`{"type":"text","text":"a","span":{...}}`) instead of
   `{"type":"text","value":"a"}`.
@@ -12,15 +12,37 @@ All notable changes are listed here. DocMark is pre-1.0, so the syntax and the J
 - New node types: `rule` (block) and `strike` (inline). See `docs/ast.md`.
 
 ### Security
+- **Terminal output sanitization (`docmark-cli`)**: `report()` now escapes C0 control characters, `DEL`, and C1
+  controls as `\xNN` in reported file names and diagnostic messages so untrusted input cannot emit ANSI escape
+  sequences.
+- **HTML control character filtering (`docmark-core`)**: `escape_into` replaces disallowed C0 controls and `DEL`
+  with U+FFFD while preserving `\t`, `\n`, and `\r`.
+- **Bounded parser input (`docmark-core`)**: added `MAX_SOURCE_BYTES` (`u32::MAX`), `SourceTooLarge`,
+  `check_source_len`, and `try_parse`; `parse()` now returns an empty document with `DM012` instead of panicking on
+  oversized input.
+- **LSP hardening (`docmark-lsp`)**: bounded header lines (`8 KiB`), total headers (`64 KiB`), message bodies
+  (`8 MiB`), open documents (`128`), per-document size (`4 MiB`), and total open document bytes (`32 MiB`). Hover
+  text escapes Markdown and wraps user-controlled values in safe code spans.
 - Links and images whose target starts with two slashes or backslashes (`//host`, `\\host`, `/\host`) are now
   refused. They name another server, and on a page opened from a Windows file they can contact a network share.
 
 ### Added
+- **`docmark-lsp` workspace integration**: added the Language Server Protocol server (`crates/docmark-lsp`) to the
+  workspace with live diagnostics, document outline, hover cards, go to definition, find references, rename, and
+  completions.
+- **AST schema version freeze (`SCHEMA_VERSION = 1`)**: added `Document::version` with `#[serde(default)]`
+  defaulting to `1` when deserializing older JSON.
+- **Release pipeline and installers**: `.github/workflows/release.yml`, `install.sh`, and `install.ps1` build and
+  package both `docmark` and `docmark-lsp` for Linux (`musl` `.tar.gz`, `.deb`, `.rpm`, `.pkg.tar.zst`), macOS
+  (`x86_64`, `aarch64`), and Windows (`x86_64` `.zip`) with SHA-256 `checksums.txt` and prerelease-safe versioning.
+- **Expanded CI**: added Arch Linux and AlmaLinux 9 container test jobs plus a release smoke test and
+  `docmark-core` package check.
 - **Blocks inside list items**: an item can hold more paragraphs, nested lists, code, math, tables, callouts, columns, quotes,
   headings and rules, written indented under the marker. See the "Blocks inside list items" part of `docs/syntax.md`.
   Items with several paragraphs render all of them in `<p>`.
 - Package metadata for crates.io (description, repository, keywords, categories), a README and LICENSE inside each crate,
-  and a version on the CLI's dependency on the core; `tests/suite/release_tests.rs` keeps them correct.
+  and pinned `docmark-core` versions in `docmark-cli` and `docmark-lsp`; `tests/suite/release_tests.rs` keeps them
+  in sync.
 - `docs/roadmap.md`: the plan, what is done, and the decisions made so far.
 - Warning `DM060` for Markdown habits that silently render wrongly: ```` ``` ```` code fences, `|---|` table rows outside a
   table, YAML front matter, and `_italic_` / `__bold__`. It aims for precision: code is never checked, and identifiers
@@ -40,6 +62,10 @@ All notable changes are listed here. DocMark is pre-1.0, so the syntax and the J
 - `#![warn(missing_docs)]` in the core: every public item is documented.
 
 ### Changed
+- **Renamed file extension from `.dm` to `.dmk`** across docs, fixtures, CLI discovery, and specs to avoid GitHub
+  Linguist's DreamMaker (BYOND) collision. Existing `.dm-*` HTML CSS classes remain unchanged.
+- **Updated roadmap**: removed the separate desktop app plan (DocMark Studio) to focus on `docmark-core`,
+  `docmark-cli`, `docmark-lsp`, `docmark-workspace`, and the browser playground.
 - **A blank line between two items of the same list no longer splits it into two lists**, and indented text after a blank
   line now stays in the item instead of leaving the list. Indented fences, quotes, headings and rules under an item used to
   show as literal text; they are now real blocks.

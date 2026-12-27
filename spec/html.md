@@ -37,7 +37,8 @@ A page has `<!DOCTYPE html>`, `<html lang>`, UTF-8 charset, a viewport tag, the 
 
 ## Security rules
 
-1. **All text is escaped**: `&`, `<`, `>`, `"` and `'` in every text node and attribute value.
+1. **All text is escaped**: `&`, `<`, `>`, `"` and `'` in every text node and attribute value, and disallowed C0
+   control characters and `DEL` are replaced with U+FFFD (`\t`, `\n`, and `\r` are preserved).
    The renderer never copies raw HTML from a document.
 2. **Links and images**: only `http`, `https` and `mailto` URLs, and URLs with no scheme (`#id`, `/path`, `page.html`, `?q`),
    become `<a>`. Control characters and whitespace are ignored when looking for the scheme, because
