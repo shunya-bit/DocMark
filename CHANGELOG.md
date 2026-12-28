@@ -4,6 +4,16 @@ All notable changes are listed here. DocMark's AST JSON schema is frozen at vers
 
 ## Unreleased
 
+### Planned / known limitations
+- Non-UTF-8 command-line filenames are deferred to `0.1.1` / `0.2.0`.
+
+## 0.1.0 (2026-12-28)
+
+### Audit fixes included in `0.1.0`
+- **O(1) column indexing (`docmark-core`, `docmark-lsp`)**: added 256-byte prefix-sum checkpoints to `LineIndex` and `Utf16Index` to eliminate quadratic slowdowns on single-line files.
+- **LSP robustness (`docmark-lsp`)**: evict stale documents on rejected `didOpen`/`didChange`; search from the end of link spans in `find_id_range`; validate rename IDs; fix `:::columns` completion snippet (`+++`); default `Request::method` and drain moderately oversized bodies (up to 64 MiB).
+- **CLI & release hardening (`docmark-cli`, `release.yml`, `install.ps1`)**: sanitize terminal output on `Usage`/`Failure` and `check` read errors; report `out.flush()` failures; preserve exit code `1` on broken pipes; refuse same-file overwrite in `docmark html -o`; use portable `tilde='~'` for `.deb`/`.rpm` versions; add a `test` gate before release builds; use `throw` instead of `exit 1` in `install.ps1`.
+
 ### Breaking changes to the JSON tree (pre-1.0, before AST v1 freeze)
 - **Every inline node now has a `span`**, so a warning can point at the exact link or image instead of the whole
   paragraph. Inline nodes are now objects with named fields (`{"type":"text","text":"a","span":{...}}`) instead of
