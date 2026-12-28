@@ -289,6 +289,7 @@ jobs:
           arch=('x86_64')
           url="https://github.com/shunya-bit/DocMark"
           license=('MIT')
+          options=('!debug')
           provides=('docmark' 'docmark-lsp')
           conflicts=('docmark' 'docmark-lsp')
           source=('docmark' 'docmark-lsp' 'LICENSE' 'README.md')
