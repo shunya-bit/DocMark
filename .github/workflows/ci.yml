@@ -90,8 +90,8 @@ jobs:
       - run: ./target/release/docmark check tests/valid
       - run: ./target/release/docmark ast --compact tests/valid/sample.dmk
       - run: cargo package -p docmark-core --locked
-      #- run: cargo package -p docmark-cli --no-verify --locked
-      # - run: cargo package -p docmark-lsp --no-verify --locked
+      - run: cargo package -p docmark-cli --locked
+      - run: cargo package -p docmark-lsp --locked
 
   # The core must keep compiling for the browser.
   wasm:
