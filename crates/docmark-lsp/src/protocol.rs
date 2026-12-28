@@ -15,7 +15,8 @@ pub struct Request {
     pub jsonrpc: Option<String>,
     /// Request identifier. Absent (`None`) for notifications.
     pub id: Option<Value>,
-    /// Method name dispatched by [`crate::Server`].
+    /// Method name dispatched by [`crate::Server`]. Empty for responses.
+    #[serde(default)]
     pub method: String,
     /// Optional parameters payload. Defaults to `Value::Null`.
     #[serde(default)]
@@ -88,6 +89,8 @@ pub const MAX_MESSAGE_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_HEADER_LINE_BYTES: usize = 8 * 1024;
 /// Maximum allowed aggregate size for all headers of one LSP message (64 KiB).
 pub const MAX_HEADER_TOTAL_BYTES: usize = 64 * 1024;
+/// Hard ceiling for draining an oversized message body without disconnecting (64 MiB).
+pub const MAX_DISCARD_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 
 fn read_bounded_line<R: BufRead>(
     reader: &mut R,
@@ -106,12 +109,13 @@ fn read_bounded_line<R: BufRead>(
     Ok(read)
 }
 
-/// Read one `Content-Length`-framed JSON-RPC message from `reader`.
-///
-/// Returns `Ok(None)` when EOF is reached before the next header block.
-/// Returns `io::ErrorKind::InvalidData` if the headers are missing, invalid,
-/// oversized, or if the message body is oversized or not valid JSON.
-pub fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<Request>> {
+pub(crate) enum IncomingMessage {
+    Request(Request),
+    Oversized,
+    Eof,
+}
+
+fn read_content_length<R: BufRead>(reader: &mut R) -> io::Result<Option<usize>> {
     let mut content_length: Option<usize> = None;
     let mut total_header_bytes: usize = 0;
     let mut raw_line = Vec::new();
@@ -142,12 +146,6 @@ pub fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<Request>> {
                 let len = value.trim().parse::<usize>().map_err(|_| {
                     io::Error::new(io::ErrorKind::InvalidData, "invalid Content-Length header")
                 })?;
-                if len > MAX_MESSAGE_BYTES {
-                    return Err(io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        "Content-Length exceeds maximum allowed message size",
-                    ));
-                }
                 content_length = Some(len);
             }
         }
@@ -156,6 +154,24 @@ pub fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<Request>> {
     let len = content_length.ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidData, "missing Content-Length header")
     })?;
+    Ok(Some(len))
+}
+
+/// Read one `Content-Length`-framed JSON-RPC message from `reader`.
+///
+/// Returns `Ok(None)` when EOF is reached before the next header block.
+/// Returns `io::ErrorKind::InvalidData` if the headers are missing, invalid,
+/// oversized, or if the message body is oversized or not valid JSON.
+pub fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<Request>> {
+    let Some(len) = read_content_length(reader)? else {
+        return Ok(None);
+    };
+    if len > MAX_MESSAGE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Content-Length exceeds maximum allowed message size",
+        ));
+    }
 
     let mut body = vec![0u8; len];
     reader.read_exact(&mut body)?;
@@ -163,6 +179,35 @@ pub fn read_message<R: BufRead>(reader: &mut R) -> io::Result<Option<Request>> {
     let req = serde_json::from_slice::<Request>(&body)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     Ok(Some(req))
+}
+
+pub(crate) fn read_message_or_skip<R: BufRead>(reader: &mut R) -> io::Result<IncomingMessage> {
+    let Some(len) = read_content_length(reader)? else {
+        return Ok(IncomingMessage::Eof);
+    };
+    if len > MAX_DISCARD_MESSAGE_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Content-Length exceeds maximum discardable message size",
+        ));
+    }
+    if len > MAX_MESSAGE_BYTES {
+        let skipped = io::copy(&mut reader.by_ref().take(len as u64), &mut io::sink())?;
+        if skipped != len as u64 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "EOF while skipping oversized LSP message",
+            ));
+        }
+        return Ok(IncomingMessage::Oversized);
+    }
+
+    let mut body = vec![0u8; len];
+    reader.read_exact(&mut body)?;
+
+    let req = serde_json::from_slice::<Request>(&body)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    Ok(IncomingMessage::Request(req))
 }
 
 /// Serialize `msg` as JSON and write it to `writer` with `Content-Length` framing.
@@ -258,5 +303,36 @@ mod tests {
         let mut cursor = io::Cursor::new(raw.into_bytes());
         let err = read_message(&mut cursor).expect_err("expected error");
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn accepts_message_without_method_field() {
+        let body = r#"{"jsonrpc":"2.0","id":7,"result":null}"#;
+        let raw = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+        let mut cursor = io::Cursor::new(raw.into_bytes());
+        let parsed = read_message(&mut cursor)
+            .expect("read failed")
+            .expect("expected message");
+        assert_eq!(parsed.method, "");
+    }
+
+    #[test]
+    fn skips_oversized_body_within_discard_cap() {
+        let big_len = MAX_MESSAGE_BYTES + 16;
+        let follow = r#"{"jsonrpc":"2.0","method":"exit"}"#;
+        let mut raw = format!("Content-Length: {big_len}\r\n\r\n").into_bytes();
+        raw.extend(vec![b' '; big_len]);
+        raw.extend_from_slice(
+            format!("Content-Length: {}\r\n\r\n{follow}", follow.len()).as_bytes(),
+        );
+        let mut cursor = io::Cursor::new(raw);
+        assert!(matches!(
+            read_message_or_skip(&mut cursor).unwrap(),
+            IncomingMessage::Oversized
+        ));
+        assert!(matches!(
+            read_message_or_skip(&mut cursor).unwrap(),
+            IncomingMessage::Request(r) if r.method == "exit"
+        ));
     }
 }

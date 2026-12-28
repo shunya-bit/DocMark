@@ -314,7 +314,11 @@ pub fn rename(
     new_name: &str,
 ) -> Option<Value> {
     let clean = new_name.trim().trim_start_matches('#');
-    if clean.is_empty() || clean.contains(char::is_whitespace) {
+    if clean.is_empty()
+        || !clean
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+    {
         return None;
     }
 
@@ -398,7 +402,7 @@ pub fn completion(
             ),
             (
                 "columns",
-                ":::columns\n$1\n---\n$0\n:::",
+                ":::columns\n$1\n+++\n$0\n:::",
                 "Multi-column layout",
             ),
         ]
@@ -521,7 +525,7 @@ fn find_id_range(
     }
     let slice = &source[start..end];
     let needle = format!("{prefix}{id}{suffix}");
-    let rel = slice.find(&needle)?;
+    let rel = slice.rfind(&needle)?;
     let id_start = start + rel + prefix.len();
     let id_end = id_start + id.len();
     Some(index.to_range(Span::new(id_start as u32, id_end as u32)))
@@ -809,5 +813,50 @@ Helpful text.
         );
         assert_eq!(meta_items[0]["label"], "@meta");
         let _ = idx;
+    }
+
+    #[test]
+    fn rename_rejects_invalid_ids_and_targets_url_not_label() {
+        let src = "# Old {#old}\n\n[see (#old) here](#old)\n";
+        let (doc, _) = check(src);
+        let idx = Utf16Index::new(src);
+        let uri = "file:///dup.dmk";
+        let pos = Position {
+            line: 0,
+            character: 2,
+        };
+
+        assert!(rename(uri, src, &doc, &idx, pos, "a}b)").is_none());
+        assert!(rename(uri, src, &doc, &idx, pos, "bad/id").is_none());
+
+        let edit = rename(uri, src, &doc, &idx, pos, "new-id").expect("expected edit");
+        let edits = edit["changes"][uri].as_array().expect("expected array");
+        assert_eq!(edits.len(), 2);
+        // The link edit must point at `(#old)` at the end, not inside `[see (#old) here]`.
+        let link_start = edits[1]["range"]["start"]["character"].as_u64().unwrap();
+        assert_eq!(
+            link_start,
+            src.lines().nth(2).unwrap().rfind("#old").unwrap() as u64 + 1
+        );
+    }
+
+    #[test]
+    fn columns_completion_uses_plus_separator() {
+        let (doc, _) = check("");
+        let src = ":::";
+        let idx = Utf16Index::new(src);
+        let items = completion(
+            src,
+            &doc,
+            &idx,
+            Position {
+                line: 0,
+                character: 3,
+            },
+        );
+        let cols = items.iter().find(|i| i["label"] == ":::columns").unwrap();
+        let text = cols["insertText"].as_str().unwrap();
+        assert!(text.contains("\n+++\n"));
+        assert!(!text.contains("\n---\n"));
     }
 }

@@ -22,10 +22,27 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
+  # 0. Verify formatting, lints, and tests before building release artifacts
+  # ---------------------------------------------------------------------------
+  test:
+    name: Test before release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-test
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  # ---------------------------------------------------------------------------
   # 1. Compile `docmark` and `docmark-lsp` for Linux, macOS (Intel & ARM), Windows
   # ---------------------------------------------------------------------------
   build:
     name: Build (${{ matrix.target }})
+    needs: test
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -149,7 +166,8 @@ jobs:
           if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
             VERSION="0.1.0"
           fi
-          DEB_VER="${VERSION//-/\~}"
+          tilde='~'
+          DEB_VER="${VERSION//-/$tilde}"
           mkdir -p dist
           DEB="docmark_${VERSION}_amd64"
           mkdir -p "${DEB}/DEBIAN" "${DEB}/usr/bin" "${DEB}/usr/share/doc/docmark"
@@ -177,7 +195,8 @@ jobs:
           if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
             VERSION="0.1.0"
           fi
-          RPM_VER="${VERSION//-/\~}"
+          tilde='~'
+          RPM_VER="${VERSION//-/$tilde}"
           RPM_ROOT="$PWD/rpmbuild"
           mkdir -p "${RPM_ROOT}"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
           cp bin/docmark bin/docmark-lsp LICENSE README.md "${RPM_ROOT}/SOURCES/"

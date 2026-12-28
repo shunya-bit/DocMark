@@ -36,7 +36,7 @@ function Write-Fail($message) {
   Write-Host "  [err] " -ForegroundColor Red -NoNewline
   Write-Host ("{0,-10} " -f "failed") -NoNewline
   Write-Host $message -ForegroundColor Red
-  exit 1
+  throw $message
 }
 
 if ($env:DOCMARK_VERSION) {

@@ -26,6 +26,23 @@ pub struct Range {
     pub end: Position,
 }
 
+const CHECKPOINT_STEP: usize = 256;
+
+/// Count UTF-16 code units starting inside `bytes` (each UTF-8 leading byte
+/// adds 1; each 4-byte lead `>= 0xF0` adds a second unit for its surrogate pair).
+fn count_utf16_units(bytes: &[u8]) -> usize {
+    let mut total = 0;
+    for &b in bytes {
+        if b & 0xC0 != 0x80 {
+            total += 1;
+            if b >= 0xF0 {
+                total += 1;
+            }
+        }
+    }
+    total
+}
+
 /// Precomputed line-start index for fast UTF-8 byte <-> UTF-16 LSP conversion.
 ///
 /// Build once per document snapshot and reuse for all position queries on that
@@ -33,6 +50,7 @@ pub struct Range {
 pub struct Utf16Index<'a> {
     source: &'a str,
     line_starts: Vec<usize>,
+    marks: Vec<usize>,
     first: usize,
 }
 
@@ -46,11 +64,24 @@ impl<'a> Utf16Index<'a> {
         let first = if source.starts_with('\u{feff}') { 3 } else { 0 };
         let mut line_starts = vec![first];
         line_starts.extend(source.match_indices('\n').map(|(i, _)| i + 1));
+        let mut marks = Vec::with_capacity(source.len() / CHECKPOINT_STEP + 2);
+        marks.push(0);
+        for chunk in source.as_bytes().chunks(CHECKPOINT_STEP) {
+            let next = marks[marks.len() - 1] + count_utf16_units(chunk);
+            marks.push(next);
+        }
         Self {
             source,
             line_starts,
+            marks,
             first,
         }
+    }
+
+    fn count_to(&self, offset: usize) -> usize {
+        let block = offset / CHECKPOINT_STEP;
+        self.marks[block]
+            + count_utf16_units(&self.source.as_bytes()[block * CHECKPOINT_STEP..offset])
     }
 
     /// Convert a UTF-8 byte offset into a 0-based UTF-16 [`Position`].
@@ -67,7 +98,7 @@ impl<'a> Utf16Index<'a> {
             .partition_point(|&start| start <= offset)
             .saturating_sub(1);
         let line_start = self.line_starts[line_idx];
-        let character = self.source[line_start..offset].encode_utf16().count() as u32;
+        let character = (self.count_to(offset) - self.count_to(line_start)) as u32;
         Position {
             line: line_idx as u32,
             character,
@@ -205,5 +236,22 @@ mod tests {
             }),
             src.len()
         );
+    }
+
+    #[test]
+    fn matches_naive_utf16_count_across_checkpoints() {
+        let src = format!(
+            "{}a\u{1f600}é{}\n{}",
+            "x".repeat(300),
+            "y".repeat(300),
+            "\u{1f600}".repeat(80)
+        );
+        let idx = Utf16Index::new(&src);
+        for (byte_idx, _) in src.char_indices() {
+            let pos = idx.to_position(byte_idx as u32);
+            let line_start = src[..byte_idx].rfind('\n').map_or(0, |i| i + 1);
+            let expected = src[line_start..byte_idx].encode_utf16().count() as u32;
+            assert_eq!(pos.character, expected, "mismatch at byte {byte_idx}");
+        }
     }
 }

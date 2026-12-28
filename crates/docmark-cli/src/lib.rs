@@ -91,11 +91,15 @@ pub fn run(args: &[String], stdin: &mut dyn Read, out: &mut dyn Write, err: &mut
             EXIT_OK
         }
         Err(CliError::Usage(message)) => {
-            let _ = writeln!(err, "error: {message}\n\nRun `docmark help` for usage.");
+            let _ = writeln!(
+                err,
+                "error: {}\n\nRun `docmark help` for usage.",
+                commands::sanitize_terminal(&message)
+            );
             EXIT_FAILURE
         }
         Err(CliError::Failure(message)) => {
-            let _ = writeln!(err, "error: {message}");
+            let _ = writeln!(err, "error: {}", commands::sanitize_terminal(&message));
             EXIT_FAILURE
         }
         // The reader closed the pipe (`| head`): stop quietly.
