@@ -301,3 +301,67 @@ fn hostile_inputs_are_scanned_in_linear_time() {
         "habit scanning is too slow"
     );
 }
+
+#[test]
+fn link_and_image_titles_are_flagged_and_look_alikes_are_not() {
+    let link = habits("[site](https://example.com \"Example\")\n");
+    assert_eq!(link.len(), 1);
+    assert!(link[0].message.contains("link title"));
+
+    let img = habits("![pic](a.png 'Caption')\n");
+    assert_eq!(img.len(), 1);
+    assert!(img[0].message.contains("image title"));
+
+    for clean in [
+        "[site](https://example.com)\n",
+        "![pic](a.png)\n",
+        ":::code\n[site](https://example.com \"Example\")\n:::\n",
+    ] {
+        assert!(habits(clean).is_empty(), "{clean:?}");
+    }
+}
+
+#[test]
+fn autolinks_are_flagged_and_look_alikes_are_not() {
+    for src in [
+        "Visit <https://example.com> today.\n",
+        "Or <http://example.com/a>.\n",
+        "Email <ada@example.com>.\n",
+    ] {
+        let found = habits(src);
+        assert_eq!(found.len(), 1, "{src:?}");
+        assert!(found[0].message.contains("autolink"));
+    }
+
+    for clean in [
+        "Use `Vec<T>` or `a < b`.\n",
+        "Wait: a < b and c > d.\n",
+        "`<https://example.com>`\n",
+        "\\<https://example.com>\n",
+    ] {
+        assert!(habits(clean).is_empty(), "{clean:?}");
+    }
+}
+
+#[test]
+fn raw_html_is_flagged_and_generics_are_not() {
+    for src in [
+        "<div>hello</div>\n",
+        "line<br/>next\n",
+        "<!-- hidden -->\n",
+        "<span class=\"x\">hi</span>\n",
+    ] {
+        let found = habits(src);
+        assert!(!found.is_empty(), "{src:?}");
+        assert!(found[0].message.contains("Raw HTML"));
+    }
+
+    for clean in [
+        "Rust uses Vec<String> and Option<T>.\n",
+        "`<div>` in code is fine.\n",
+        "\\<div> escaped is fine.\n",
+        "a < b\n",
+    ] {
+        assert!(habits(clean).is_empty(), "{clean:?}");
+    }
+}

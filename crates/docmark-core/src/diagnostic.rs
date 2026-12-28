@@ -168,6 +168,9 @@ Markdown never reports mistakes, so these are easy to miss. Warned about:
   |---|---|            a Markdown table row       -> wrap the table in :::table ... :::
   ---, key: value, --- YAML front matter          -> @meta { key: "value" }
   _text_ and __text__  Markdown emphasis          -> *text* (italic) and **text** (bold)
+  [text](url "title")  Markdown link/image title  -> [text](url) or ![alt](url)
+  <https://...>        Markdown autolink          -> [url](url)
+  <div>, <!-- ... -->  raw HTML                   -> DocMark escapes all HTML
 Fix: use the DocMark form. To keep a literal underscore, write \_ or put the text in `code`.
 Code blocks and code spans are never checked, so Markdown can still be shown as an example."#
             }
