@@ -19,7 +19,7 @@ use crate::span::Span;
 pub fn find_markdown_habits(source: &str, doc: &Document) -> Vec<Diagnostic> {
     let mut found = Vec::new();
     front_matter(source, doc, &mut found);
-    visit(source, &doc.blocks, &mut found);
+    visit(source, &doc.blocks, true, &mut found);
     found
 }
 
@@ -32,11 +32,11 @@ fn warn(found: &mut Vec<Diagnostic>, message: String, start: u32, end: u32) {
 }
 
 /// Walk the blocks that hold ordinary text, including nested ones.
-fn visit(source: &str, blocks: &[Block], found: &mut Vec<Diagnostic>) {
+fn visit(source: &str, blocks: &[Block], top_level: bool, found: &mut Vec<Diagnostic>) {
     for block in blocks {
         match block {
             Block::Paragraph { span, inlines } => {
-                paragraph_lines(source, *span, found);
+                paragraph_lines(source, *span, top_level, found);
                 text_habits(source, inlines, found);
             }
             Block::Heading { inlines, .. } => text_habits(source, inlines, found),
@@ -46,16 +46,16 @@ fn visit(source: &str, blocks: &[Block], found: &mut Vec<Diagnostic>) {
                 }
             }
             Block::Callout { children, .. } | Block::Quote { children, .. } => {
-                visit(source, children, found);
+                visit(source, children, false, found);
             }
             Block::Columns { columns, .. } => {
                 for column in columns {
-                    visit(source, column, found);
+                    visit(source, column, false, found);
                 }
             }
             Block::List { items, .. } => {
                 for item in items {
-                    visit(source, &item.children, found);
+                    visit(source, &item.children, false, found);
                 }
             }
             Block::Code { .. } | Block::Math { .. } | Block::Rule { .. } => {}
@@ -64,20 +64,31 @@ fn visit(source: &str, blocks: &[Block], found: &mut Vec<Diagnostic>) {
 }
 
 // ---------------------------------------------------------------------
-// Whole lines: code fences and table separator rows
+// Whole lines: code fences, table separators, heading underlines,
+// backslash line breaks, reference links, and indented code blocks
 // ---------------------------------------------------------------------
 
 /// Check each source line of a paragraph. Each habit is reported once per
 /// paragraph, at the first line where it appears.
-fn paragraph_lines(source: &str, span: Span, found: &mut Vec<Diagnostic>) {
+fn paragraph_lines(source: &str, span: Span, top_level: bool, found: &mut Vec<Diagnostic>) {
     let text = &source[span.start as usize..span.end as usize];
-    let (mut fence_seen, mut table_seen) = (false, false);
+    let (
+        mut fence_seen,
+        mut table_seen,
+        mut setext_seen,
+        mut br_seen,
+        mut refdef_seen,
+        mut indent_seen,
+    ) = (false, false, false, false, false, false);
+
+    let lines: Vec<&str> = text.split('\n').collect();
     let mut offset = span.start;
-    for raw in text.split('\n') {
+    for (i, raw) in lines.iter().enumerate() {
         // Lines inside a quote still carry their `>` markers in the source.
         let (skipped, line) = strip_quote_markers(raw);
-        let trimmed = line.trim();
-        let lead = line.len() - line.trim_start().len();
+        let trimmed_end = line.trim_end_matches('\r');
+        let trimmed = trimmed_end.trim();
+        let lead = trimmed_end.len() - trimmed_end.trim_start().len();
         let start = offset + (skipped + lead) as u32;
         let end = start + trimmed.len() as u32;
 
@@ -96,6 +107,52 @@ fn paragraph_lines(source: &str, span: Span, found: &mut Vec<Diagnostic>) {
                 found,
                 "Markdown table row: wrap the table in :::table ... ::: instead".into(),
                 start,
+                end,
+            );
+        }
+        if !setext_seen && i > 0 && is_setext_h1_underline(trimmed) {
+            let (_, prev) = strip_quote_markers(lines[i - 1]);
+            if !prev.trim().is_empty() {
+                setext_seen = true;
+                warn(
+                    found,
+                    "Markdown heading underline: write `# Heading` instead".into(),
+                    start,
+                    end,
+                );
+            }
+        }
+        if !br_seen && i + 1 < lines.len() && is_trailing_backslash(trimmed_end) {
+            br_seen = true;
+            let bs_start = offset + (skipped + trimmed_end.len() - 1) as u32;
+            warn(
+                found,
+                "Markdown backslash line break is literal `\\` in DocMark".into(),
+                bs_start,
+                bs_start + 1,
+            );
+        }
+        if !refdef_seen && is_ref_link_def(trimmed) {
+            refdef_seen = true;
+            warn(
+                found,
+                "Markdown reference-style link: write `[label](url)` inline instead".into(),
+                start,
+                end,
+            );
+        }
+        if !indent_seen
+            && top_level
+            && skipped == 0
+            && lead >= 4
+            && !trimmed.is_empty()
+            && !is_code_fence(trimmed)
+        {
+            indent_seen = true;
+            warn(
+                found,
+                "Indented block (4+ spaces): if this is code, wrap it in :::code ... :::".into(),
+                offset,
                 end,
             );
         }
@@ -146,6 +203,41 @@ fn is_table_separator(line: &str) -> bool {
         let cell = cell.strip_suffix(':').unwrap_or(cell);
         !cell.is_empty() && cell.chars().all(|c| c == '-')
     }) && any
+}
+
+/// Three or more `=` and nothing else, directly under a non-blank text line.
+fn is_setext_h1_underline(line: &str) -> bool {
+    line.len() >= 3 && line.bytes().all(|b| b == b'=')
+}
+
+/// An unescaped trailing `\` at the end of a non-last paragraph line.
+fn is_trailing_backslash(line: &str) -> bool {
+    if !line.ends_with('\\') {
+        return false;
+    }
+    let backslashes = line.bytes().rev().take_while(|&b| b == b'\\').count();
+    backslashes % 2 == 1
+}
+
+/// `[label]: https://...`, `[label]: http://...`, `[label]: mailto:...`,
+/// `[label]: /path`, or `[label]: #anchor`.
+fn is_ref_link_def(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix('[') else {
+        return false;
+    };
+    let Some((label, after)) = rest.split_once("]:") else {
+        return false;
+    };
+    if label.trim().is_empty() || label.contains('[') || label.contains(']') {
+        return false;
+    }
+    let target = after.trim_start();
+    !target.is_empty()
+        && (target.starts_with("http://")
+            || target.starts_with("https://")
+            || target.starts_with("mailto:")
+            || target.starts_with('/')
+            || target.starts_with('#'))
 }
 
 // ---------------------------------------------------------------------
