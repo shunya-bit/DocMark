@@ -351,18 +351,26 @@ fn link_title_habits(raw: &str) -> Vec<(usize, usize, String)> {
     let bytes = raw.as_bytes();
     let mut found = Vec::new();
     let mut pos = 0;
+    let mut scan = 0;
+    let mut last_open: Option<usize> = None;
+
     while let Some(rel) = raw[pos..].find("](") {
         let close_bracket = pos + rel;
         let open_paren = close_bracket + 1;
-        let Some(open_bracket) = raw[..close_bracket].rfind('[') else {
+        // Advance last_open forward once per byte instead of rfinding backwards.
+        while scan < close_bracket {
+            match bytes[scan] {
+                b'\n' => last_open = None,
+                b'[' => last_open = Some(scan),
+                _ => {}
+            }
+            scan += 1;
+        }
+        let Some(open_bracket) = last_open else {
             pos = open_paren + 1;
             continue;
         };
         if open_bracket > 0 && bytes[open_bracket - 1] == b'\\' {
-            pos = open_paren + 1;
-            continue;
-        }
-        if raw[open_bracket..close_bracket].contains('\n') {
             pos = open_paren + 1;
             continue;
         }
@@ -388,6 +396,7 @@ fn link_title_habits(raw: &str) -> Vec<(usize, usize, String)> {
                 "Markdown link title is plain text in DocMark: use `[label](url)`"
             };
             found.push((start, close_paren + 1, message.into()));
+            last_open = None;
         }
         pos = close_paren + 1;
     }
@@ -477,6 +486,9 @@ fn angle_bracket_habits(raw: &str) -> Vec<(usize, usize, String)> {
     let bytes = raw.as_bytes();
     let mut found = Vec::new();
     let mut i = 0;
+    let mut next_stop: Option<usize> = None;
+    let mut comment_end_missing = false;
+
     while i < bytes.len() {
         if bytes[i] == b'\\' {
             i += 2;
@@ -488,28 +500,40 @@ fn angle_bracket_habits(raw: &str) -> Vec<(usize, usize, String)> {
         }
         // HTML comment: <!-- ... -->
         if raw[i..].starts_with("<!--") {
-            if let Some(end_rel) = raw[i + 4..].find("-->") {
-                let end = i + 4 + end_rel + 3;
-                found.push((
-                    i,
-                    end,
-                    "Raw HTML comment is escaped as plain text in DocMark".into(),
-                ));
-                i = end;
-                continue;
+            if !comment_end_missing {
+                if let Some(end_rel) = raw[i + 4..].find("-->") {
+                    let end = i + 4 + end_rel + 3;
+                    found.push((
+                        i,
+                        end,
+                        "Raw HTML comment is escaped as plain text in DocMark".into(),
+                    ));
+                    i = end;
+                    continue;
+                }
+                comment_end_missing = true;
             }
             i += 4;
             continue;
         }
-        let Some(gt_rel) = raw[i + 1..].find(['>', '\n']) else {
+        // Cache the next `>` or `\n` so repeated `<` never rescans the tail.
+        let stop = match next_stop {
+            Some(pos) if pos > i => Some(pos),
+            _ => {
+                let found_stop = raw[i + 1..].find(['>', '\n']).map(|rel| i + 1 + rel);
+                next_stop = found_stop;
+                found_stop
+            }
+        };
+        let Some(stop) = stop else {
             break;
         };
-        if raw.as_bytes()[i + 1 + gt_rel] != b'>' {
-            i += 1 + gt_rel;
+        if bytes[stop] != b'>' {
+            i = stop + 1;
             continue;
         }
-        let end = i + 1 + gt_rel + 1;
-        let inner = &raw[i + 1..end - 1];
+        let end = stop + 1;
+        let inner = &raw[i + 1..stop];
         if is_autolink(inner) {
             found.push((
                 i,
@@ -536,7 +560,20 @@ fn angle_bracket_habits(raw: &str) -> Vec<(usize, usize, String)> {
 
 /// `https://...`, `http://...`, or `user@domain.tld` with no spaces.
 fn is_autolink(inner: &str) -> bool {
-    if inner.is_empty() || inner.chars().any(char::is_whitespace) {
+    if inner.is_empty() || inner.len() > 256 || inner.starts_with('<') {
+        return false;
+    }
+    if !(inner.starts_with("https://")
+        || inner.starts_with("http://")
+        || inner.starts_with("mailto:")
+        || inner
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric))
+    {
+        return false;
+    }
+    if inner.bytes().any(|b| b.is_ascii_whitespace()) {
         return false;
     }
     if inner.starts_with("https://") || inner.starts_with("http://") || inner.starts_with("mailto:")
@@ -554,6 +591,13 @@ fn is_autolink(inner: &str) -> bool {
 
 /// Closing (`/`), self-closing, or opening tag with a known lowercase HTML tag name.
 fn is_raw_html_tag(inner: &str) -> bool {
+    if inner.is_empty() || inner.len() > 1024 {
+        return false;
+    }
+    let first = inner.as_bytes()[0];
+    if !first.is_ascii_alphabetic() && first != b'/' {
+        return false;
+    }
     let rest = inner.strip_prefix('/').unwrap_or(inner);
     let rest = rest.strip_suffix('/').unwrap_or(rest).trim_end();
     if rest.is_empty() {

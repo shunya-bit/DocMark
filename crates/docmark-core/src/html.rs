@@ -104,7 +104,8 @@ pub fn render_html_with(doc: &Document, options: &HtmlOptions) -> String {
     page
 }
 
-/// Append `text` with the five dangerous characters replaced.
+/// Append `text` with HTML-special characters escaped and control characters
+/// (C0 except tab, LF, CR, plus DEL) replaced with U+FFFD.
 fn escape_into(out: &mut String, text: &str) {
     for c in text.chars() {
         match c {
@@ -112,7 +113,12 @@ fn escape_into(out: &mut String, text: &str) {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
+            '\'' => out.push_str("&#39"),
+            '\u{0000}'..='\u{0008}'
+            | '\u{000B}'
+            | '\u{000C}'
+            | '\u{000E}'..='\u{001F}'
+            | '\u{007F}' => out.push('\u{FFFD}'),
             _ => out.push(c),
         }
     }

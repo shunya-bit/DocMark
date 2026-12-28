@@ -343,3 +343,17 @@ fn standalone_policy_allows_images_but_nothing_else() {
         "{out}"
     );
 }
+
+#[test]
+fn control_characters_are_replaced_with_replacement_char() {
+    let source = "a\u{0000}b\u{001b}c\u{007f}d\t e\n";
+    let (doc, _) = docmark_core::check(source);
+    let html = docmark_core::render_html(&doc);
+    assert!(
+        html.contains("a\u{FFFD}b\u{FFFD}c\u{FFFD}d\t e"),
+        "{html:?}"
+    );
+    assert!(!html.contains('\u{0000}'));
+    assert!(!html.contains('\u{001b}'));
+    assert!(!html.contains('\u{007f}'));
+}

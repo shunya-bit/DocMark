@@ -5,16 +5,38 @@ All notable changes are listed here. DocMark's AST JSON schema is frozen at vers
 ## Unreleased
 
 ### Planned / known limitations
-- Non-UTF-8 command-line filenames are deferred to `0.1.1` / `0.2.0`.
+
+- Non-UTF-8 command-line filenames are deferred to `0.1.1` / `0.2.0` (tracked as `M9` in the audit report).
+
+## 0.1.1 (2026-12-28)
+
+### Security & Fixes
+
+- **HTML control character filtering (`docmark-core`, H1):** `escape_into` now actually replaces C0 control characters (except `\t`, `\n`, and `\r`) and `DEL` with `U+FFFD`, matching `SECURITY.md` and `spec/html.md`. (This was listed under `0.1.0` by mistake before the code was added.)
+- **LSP memory bound (`docmark-lsp`, H2):** Cap published diagnostics per document at `1,000` (plus one summary diagnostic) to prevent out-of-memory kills on files with thousands of errors.
+- **Linear-time habit scans (`docmark-core`, H3):** Cache forward stops in `<autolink>`, HTML comment/tag, and link-title `DM060` scanners so hostile inputs run in linear time.
+- **CI package check (M7):** Run `cargo package --workspace --locked` so dependent crates are verified against the local `docmark-core`.
+
+### Added
+
+- **Expanded `DM060` Markdown-habit warnings** (merged after the `0.1.0` tag):
+  - Line habits: setext H1 underlines (`===`), trailing backslash line breaks, reference-style link definitions, and top-level 4+ space indented blocks.
+  - Inline habits: Markdown link/image titles, `<autolinks>`, and raw HTML tags/comments (using an HTML tag allowlist to avoid flagging Rust generics).
+
+### Docs
+
+- Clarify in `README.md` that `DM001`–`DM031` are errors and `DM040`–`DM060` are warnings, and record the `0.1.0` `escape_into` discrepancy below.
 
 ## 0.1.0 (2026-12-28)
 
 ### Audit fixes included in `0.1.0`
+
 - **O(1) column indexing (`docmark-core`, `docmark-lsp`)**: added 256-byte prefix-sum checkpoints to `LineIndex` and `Utf16Index` to eliminate quadratic slowdowns on single-line files.
 - **LSP robustness (`docmark-lsp`)**: evict stale documents on rejected `didOpen`/`didChange`; search from the end of link spans in `find_id_range`; validate rename IDs; fix `:::columns` completion snippet (`+++`); default `Request::method` and drain moderately oversized bodies (up to 64 MiB).
 - **CLI & release hardening (`docmark-cli`, `release.yml`, `install.ps1`)**: sanitize terminal output on `Usage`/`Failure` and `check` read errors; report `out.flush()` failures; preserve exit code `1` on broken pipes; refuse same-file overwrite in `docmark html -o`; use portable `tilde='~'` for `.deb`/`.rpm` versions; add a `test` gate before release builds; use `throw` instead of `exit 1` in `install.ps1`.
 
 ### Breaking changes to the JSON tree (pre-1.0, before AST v1 freeze)
+
 - **Every inline node now has a `span`**, so a warning can point at the exact link or image instead of the whole
   paragraph. Inline nodes are now objects with named fields (`{"type":"text","text":"a","span":{...}}`) instead of
   `{"type":"text","value":"a"}`.
@@ -22,11 +44,11 @@ All notable changes are listed here. DocMark's AST JSON schema is frozen at vers
 - New node types: `rule` (block) and `strike` (inline). See `docs/ast.md`.
 
 ### Security
+
 - **Terminal output sanitization (`docmark-cli`)**: `report()` now escapes C0 control characters, `DEL`, and C1
   controls as `\xNN` in reported file names and diagnostic messages so untrusted input cannot emit ANSI escape
   sequences.
-- **HTML control character filtering (`docmark-core`)**: `escape_into` replaces disallowed C0 controls and `DEL`
-  with U+FFFD while preserving `\t`, `\n`, and `\r`.
+- **HTML control character filtering (`docmark-core`)**: _(Correction: promised in `0.1.0` docs, actually implemented in `0.1.1`.)_
 - **Bounded parser input (`docmark-core`)**: added `MAX_SOURCE_BYTES` (`u32::MAX`), `SourceTooLarge`,
   `check_source_len`, and `try_parse`; `parse()` now returns an empty document with `DM012` instead of panicking on
   oversized input.
@@ -37,6 +59,7 @@ All notable changes are listed here. DocMark's AST JSON schema is frozen at vers
   refused. They name another server, and on a page opened from a Windows file they can contact a network share.
 
 ### Added
+
 - **`docmark-lsp` workspace integration**: added the Language Server Protocol server (`crates/docmark-lsp`) to the
   workspace with live diagnostics, document outline, hover cards, go to definition, find references, rename, and
   completions.
@@ -54,7 +77,7 @@ All notable changes are listed here. DocMark's AST JSON schema is frozen at vers
   and pinned `docmark-core` versions in `docmark-cli` and `docmark-lsp`; `tests/suite/release_tests.rs` keeps them
   in sync.
 - `docs/roadmap.md`: the plan, what is done, and the decisions made so far.
-- Warning `DM060` for Markdown habits that silently render wrongly: ```` ``` ```` code fences, `|---|` table rows outside a
+- Warning `DM060` for Markdown habits that silently render wrongly: ` ``` ` code fences, `|---|` table rows outside a
   table, YAML front matter, and `_italic_` / `__bold__`. It aims for precision: code is never checked, and identifiers
   such as `snake_case_names` are left alone. `docmark explain DM060` lists them.
 - Horizontal rules: `---` or `***` (three or more) on a line of their own.
@@ -64,7 +87,7 @@ All notable changes are listed here. DocMark's AST JSON schema is frozen at vers
 - `docs/ast.md`: the JSON tree, node by node.
 - The random-input tests now also check that the source under every inline node looks like the node.
 - Blockquotes (`> text`), which can hold any blocks and nest.
-- Images (`![alt](url)`), including images inside links; unsafe targets show the alt text.
+- Images (`[url]`), including images inside links; unsafe targets show the alt text.
 - Table column alignment from the `|:---:|` separator row (`left`, `center`, `right`).
 - List items can continue on indented lines.
 - Warning `DM050` for empty columns, tables, callouts and quotes.
@@ -72,6 +95,7 @@ All notable changes are listed here. DocMark's AST JSON schema is frozen at vers
 - `#![warn(missing_docs)]` in the core: every public item is documented.
 
 ### Changed
+
 - **Renamed file extension from `.dm` to `.dmk`** across docs, fixtures, CLI discovery, and specs to avoid GitHub
   Linguist's DreamMaker (BYOND) collision. Existing `.dm-*` HTML CSS classes remain unchanged.
 - **Updated roadmap**: removed the separate desktop app plan (DocMark Studio) to focus on `docmark-core`,
@@ -86,6 +110,7 @@ All notable changes are listed here. DocMark's AST JSON schema is frozen at vers
   Older JSON without `alignments` still loads.
 
 ### Fixed
+
 - `docmark check` on a folder whose only content is unreadable no longer adds a misleading "no .dmk files found".
 - A `+++` line no longer splits paragraphs outside `:::columns`.
 - Blocks and quotes nested past the depth limit no longer leak their contents into the blocks around them or lose
