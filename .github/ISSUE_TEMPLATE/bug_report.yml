@@ -1,0 +1,32 @@
+name: Bug report
+description: Report a crash, wrong parse/render output, or unexpected diagnostic
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Briefly describe the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal `.dmk` reproduction
+      description: Paste the smallest `.dmk` input or command that triggers the issue.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: DocMark version
+      placeholder: e.g. docmark 0.1.0 (from `docmark --version`)
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS & install method
+      placeholder: e.g. Ubuntu 24.04 (install.sh), macOS arm64 (cargo), Windows 11 (zip)
