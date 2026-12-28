@@ -168,6 +168,10 @@ Markdown never reports mistakes, so these are easy to miss. Warned about:
   |---|---|            a Markdown table row       -> wrap the table in :::table ... :::
   ---, key: value, --- YAML front matter          -> @meta { key: "value" }
   _text_ and __text__  Markdown emphasis          -> *text* (italic) and **text** (bold)
+  Title / ===          Markdown heading underline -> # Heading
+  trailing \           Markdown line break        -> literal backslash in DocMark
+  [label]: https://... reference-style link       -> [label](https://...)
+  4+ leading spaces    indented block/code        -> :::code ... :::
 Fix: use the DocMark form. To keep a literal underscore, write \_ or put the text in `code`.
 Code blocks and code spans are never checked, so Markdown can still be shown as an example."#
             }

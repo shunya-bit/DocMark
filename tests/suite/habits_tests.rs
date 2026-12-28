@@ -301,3 +301,71 @@ fn hostile_inputs_are_scanned_in_linear_time() {
         "habit scanning is too slow"
     );
 }
+
+#[test]
+fn setext_heading_underlines_are_flagged_and_look_alikes_are_not() {
+    let flagged = habits("Title\n===\n");
+    assert_eq!(flagged.len(), 1);
+    assert!(flagged[0].message.contains("heading underline"));
+
+    for clean in [
+        "===\n",
+        "Title\n==\n",
+        "a === b\n",
+        ":::code\nTitle\n===\n:::\n",
+    ] {
+        assert!(habits(clean).is_empty(), "{clean:?}");
+    }
+}
+
+#[test]
+fn trailing_backslash_line_breaks_are_flagged_and_look_alikes_are_not() {
+    let flagged = habits("first line\\\nsecond line\n");
+    assert_eq!(flagged.len(), 1);
+    assert!(flagged[0].message.contains("backslash line break"));
+
+    for clean in [
+        "only line\\\n",
+        "first line\\\\\nsecond line\n",
+        ":::code\nfirst line\\\nsecond line\n:::\n",
+    ] {
+        assert!(habits(clean).is_empty(), "{clean:?}");
+    }
+}
+
+#[test]
+fn reference_style_links_are_flagged_and_look_alikes_are_not() {
+    for src in [
+        "[home]: https://example.com\n",
+        "[mail]: mailto:a@example.com\n",
+        "[doc]: /guide\n",
+        "[sec]: #intro\n",
+    ] {
+        let found = habits(src);
+        assert_eq!(found.len(), 1, "{src:?}");
+        assert!(found[0].message.contains("reference-style link"));
+    }
+
+    for clean in [
+        "[note]: just plain prose\n",
+        "[]: https://example.com\n",
+        ":::code\n[home]: https://example.com\n:::\n",
+    ] {
+        assert!(habits(clean).is_empty(), "{clean:?}");
+    }
+}
+
+#[test]
+fn top_level_indented_blocks_are_flagged_but_nested_ones_are_not() {
+    let flagged = habits("    let x = 1;\n");
+    assert_eq!(flagged.len(), 1);
+    assert!(flagged[0].message.contains("Indented block"));
+
+    for clean in [
+        "   three spaces\n",
+        "- item\n    continuation\n",
+        ":::code\n    let x = 1;\n:::\n",
+    ] {
+        assert!(habits(clean).is_empty(), "{clean:?}");
+    }
+}
