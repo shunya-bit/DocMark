@@ -311,27 +311,28 @@ fn is_yaml_line(line: &str) -> bool {
 // _italic_ and __bold__
 // ---------------------------------------------------------------------
 
-/// Look in the plain text of inline nodes (never in code) for `_text_` and
-/// `__text__`, which are emphasis in Markdown but plain text in DocMark.
+/// Look in the plain text of inline nodes (never in code) for `_text_` /
+/// `__text__`, Markdown `<autolinks>`, raw HTML tags, and link/image titles.
 fn text_habits(source: &str, inlines: &[Inline], found: &mut Vec<Diagnostic>) {
     for inline in inlines {
         match inline {
             Inline::Text { span, .. } => {
                 let raw = &source[span.start as usize..span.end as usize];
-                for (start, end, run) in underscore_emphasis(raw) {
-                    let shown: String = raw[start..end].chars().take(30).collect();
+                for (s, e, run) in underscore_emphasis(raw) {
+                    let shown: String = raw[s..e].chars().take(30).collect();
                     let advice = if run == 1 {
                         "*text* for italic"
                     } else {
                         "**text** for bold"
                     };
                     let message = format!("`{shown}` is plain text in DocMark: use {advice}");
-                    warn(
-                        found,
-                        message,
-                        span.start + start as u32,
-                        span.start + end as u32,
-                    );
+                    warn(found, message, span.start + s as u32, span.start + e as u32);
+                }
+                for (s, e, msg) in angle_bracket_habits(raw) {
+                    warn(found, msg, span.start + s as u32, span.start + e as u32);
+                }
+                for (s, e, msg) in link_title_habits(raw) {
+                    warn(found, msg, span.start + s as u32, span.start + e as u32);
                 }
             }
             Inline::Bold { children, .. }
@@ -341,6 +342,226 @@ fn text_habits(source: &str, inlines: &[Inline], found: &mut Vec<Diagnostic>) {
             Inline::Code { .. } | Inline::Image { .. } => {}
         }
     }
+}
+
+/// Linear scan for Markdown link/image titles in plain text.
+/// DocMark's inline parser rejects whitespace inside `(...)`, so these never
+/// become `Inline::Link` or `Inline::Image` nodes.
+fn link_title_habits(raw: &str) -> Vec<(usize, usize, String)> {
+    let bytes = raw.as_bytes();
+    let mut found = Vec::new();
+    let mut pos = 0;
+    while let Some(rel) = raw[pos..].find("](") {
+        let close_bracket = pos + rel;
+        let open_paren = close_bracket + 1;
+        let Some(open_bracket) = raw[..close_bracket].rfind('[') else {
+            pos = open_paren + 1;
+            continue;
+        };
+        if open_bracket > 0 && bytes[open_bracket - 1] == b'\\' {
+            pos = open_paren + 1;
+            continue;
+        }
+        if raw[open_bracket..close_bracket].contains('\n') {
+            pos = open_paren + 1;
+            continue;
+        }
+        let Some(close_rel) = raw[open_paren + 1..].find([')', '\n']) else {
+            break;
+        };
+        let close_paren = open_paren + 1 + close_rel;
+        if bytes[close_paren] != b')' {
+            pos = close_paren + 1;
+            continue;
+        }
+        let inner = &raw[open_paren + 1..close_paren];
+        if has_markdown_link_title(inner) {
+            let is_image = open_bracket > 0 && bytes[open_bracket - 1] == b'!';
+            let start = if is_image {
+                open_bracket - 1
+            } else {
+                open_bracket
+            };
+            let message = if is_image {
+                "Markdown image title is plain text in DocMark: use image syntax without a title"
+            } else {
+                "Markdown link title is plain text in DocMark: use `[label](url)`"
+            };
+            found.push((start, close_paren + 1, message.into()));
+        }
+        pos = close_paren + 1;
+    }
+    found
+}
+
+/// True when a link/image target looks like `url "title"` or `url 'title'`.
+fn has_markdown_link_title(url: &str) -> bool {
+    let trimmed = url.trim();
+    let Some((target, rest)) = trimmed.split_once(char::is_whitespace) else {
+        return false;
+    };
+    if target.is_empty() {
+        return false;
+    }
+    let title = rest.trim_start();
+    (title.starts_with('"') && title.ends_with('"') && title.len() >= 2)
+        || (title.starts_with('\'') && title.ends_with('\'') && title.len() >= 2)
+}
+
+/// Common HTML tag names (lowercase) used to distinguish raw HTML from prose
+/// or Rust generics like `Vec<String>`.
+const HTML_TAGS: &[&str] = &[
+    "a",
+    "abbr",
+    "article",
+    "aside",
+    "b",
+    "blockquote",
+    "body",
+    "br",
+    "button",
+    "code",
+    "details",
+    "div",
+    "em",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "head",
+    "header",
+    "hr",
+    "html",
+    "i",
+    "iframe",
+    "img",
+    "input",
+    "label",
+    "li",
+    "link",
+    "main",
+    "meta",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "script",
+    "section",
+    "small",
+    "span",
+    "strong",
+    "style",
+    "sub",
+    "summary",
+    "sup",
+    "table",
+    "tbody",
+    "td",
+    "textarea",
+    "tfoot",
+    "th",
+    "thead",
+    "tr",
+    "u",
+    "ul",
+];
+
+/// Linear scan for `<autolinks>` and raw HTML tags/comments inside raw text.
+fn angle_bracket_habits(raw: &str) -> Vec<(usize, usize, String)> {
+    let bytes = raw.as_bytes();
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i += 2;
+            continue;
+        }
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        // HTML comment: <!-- ... -->
+        if raw[i..].starts_with("<!--") {
+            if let Some(end_rel) = raw[i + 4..].find("-->") {
+                let end = i + 4 + end_rel + 3;
+                found.push((
+                    i,
+                    end,
+                    "Raw HTML comment is escaped as plain text in DocMark".into(),
+                ));
+                i = end;
+                continue;
+            }
+            i += 4;
+            continue;
+        }
+        let Some(gt_rel) = raw[i + 1..].find(['>', '\n']) else {
+            break;
+        };
+        if raw.as_bytes()[i + 1 + gt_rel] != b'>' {
+            i += 1 + gt_rel;
+            continue;
+        }
+        let end = i + 1 + gt_rel + 1;
+        let inner = &raw[i + 1..end - 1];
+        if is_autolink(inner) {
+            found.push((
+                i,
+                end,
+                "Markdown autolink: write `[label](url)` instead".into(),
+            ));
+            i = end;
+            continue;
+        }
+        if is_raw_html_tag(inner) {
+            let shown: String = raw[i..end].chars().take(30).collect();
+            found.push((
+                i,
+                end,
+                format!("Raw HTML `{shown}` is escaped as plain text in DocMark"),
+            ));
+            i = end;
+            continue;
+        }
+        i += 1;
+    }
+    found
+}
+
+/// `https://...`, `http://...`, or `user@domain.tld` with no spaces.
+fn is_autolink(inner: &str) -> bool {
+    if inner.is_empty() || inner.chars().any(char::is_whitespace) {
+        return false;
+    }
+    if inner.starts_with("https://") || inner.starts_with("http://") || inner.starts_with("mailto:")
+    {
+        return inner.len() > 8;
+    }
+    if let Some((local, domain)) = inner.split_once('@') {
+        return !local.is_empty()
+            && !domain.is_empty()
+            && !domain.contains('@')
+            && domain.contains('.');
+    }
+    false
+}
+
+/// Closing (`/`), self-closing, or opening tag with a known lowercase HTML tag name.
+fn is_raw_html_tag(inner: &str) -> bool {
+    let rest = inner.strip_prefix('/').unwrap_or(inner);
+    let rest = rest.strip_suffix('/').unwrap_or(rest).trim_end();
+    if rest.is_empty() {
+        return false;
+    }
+    let name_end = rest.find(|c: char| c.is_whitespace()).unwrap_or(rest.len());
+    let name = &rest[..name_end];
+    HTML_TAGS.contains(&name)
 }
 
 /// Find `_text_` and `__text__` in a piece of source text. Returns
