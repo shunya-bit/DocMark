@@ -376,13 +376,13 @@ fn link_and_image_titles_are_flagged_and_look_alikes_are_not() {
     assert_eq!(link.len(), 1);
     assert!(link[0].message.contains("link title"));
 
-    let img = habits("[a.png 'Caption']\n");
+    let img = habits("![pic](a.png 'Caption')\n");
     assert_eq!(img.len(), 1);
     assert!(img[0].message.contains("image title"));
 
     for clean in [
         "[site](https://example.com)\n",
-        "[a.png]\n",
+        "![pic](a.png)\n",
         ":::code\n[site](https://example.com \"Example\")\n:::\n",
     ] {
         assert!(habits(clean).is_empty(), "{clean:?}");
