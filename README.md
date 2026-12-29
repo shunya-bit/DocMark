@@ -1,25 +1,40 @@
 # DocMark
 
-A document format (`.dmk`) and toolchain written in Rust.
+A **strict, predictable markup language** (`.dmk`) and toolchain written in Rust — with a CLI, safe HTML renderer, and Language Server Protocol (LSP) server.
 
 Unlike Markdown, DocMark reports errors (`DM001`–`DM031`) and warnings (`DM040`–`DM060`) with exact line and column numbers instead of silently misrendering your document.
 
-## Status
+## Install
 
-DocMark `v0.1.0` is released: it can **read, validate, and render** `.dmk` files, includes the `docmark` command-line program, and ships the `docmark-lsp` language server. The plan for `0.2.0` and beyond is in [`docs/roadmap.md`](docs/roadmap.md).
+**Linux / macOS:**
+```sh
+curl -fsSL [https://github.com/shunya-bit/DocMark/releases/latest/download/install.sh](https://github.com/shunya-bit/DocMark/releases/latest/download/install.sh) | sh
+```
 
-| Done                                                                                                           | Planned next                                     |
-| -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| Lexer, block parser, inline parser (every node has an exact source span)                                       | Markdown importer (`docmark import`)             |
-| Frozen document tree (AST v1), printable as JSON (`version: 1`)                                                | Formatter (`docmark fmt`, `--check`)             |
-| Errors (`DM001`–`DM031`) and warnings (`DM040`–`DM060`), including line and inline Markdown-habit checks       | Data-driven conformance suite                    |
-| Validator (duplicate ids, blocked links at the exact link, empty blocks)                                       | `docmark-workspace` library for multi-file notes |
-| HTML output: escaped, unsafe links and images blocked, CSP header                                              | WebAssembly build and browser playground         |
-| CLI: `check`, `html`, `ast`, `explain` (with terminal output sanitization)                                     | Footnotes, inline math, automatic heading ids    |
-| Language server (`docmark-lsp`): diagnostics, outline, hover, go to definition, references, rename, completion | Optional `docmark update` self-updater           |
-| Quotes, images, table alignment, blocks inside list items, `---`/`***`, `~~strikethrough~~`, task lists        |                                                  |
+**Windows (PowerShell):**
+```powershell
+irm [https://github.com/shunya-bit/DocMark/releases/latest/download/install.ps1](https://github.com/shunya-bit/DocMark/releases/latest/download/install.ps1) | iex
+```
 
-## What a `.dmk` file looks like
+**Cargo (crates.io):**
+```sh
+cargo install docmark-cli docmark-lsp
+```
+
+Prebuilt archives and `.deb`, `.rpm`, and Arch `.pkg.tar.zst` packages are available on the [Releases](https://github.com/shunya-bit/DocMark/releases/latest) page.
+
+## Quick Start
+
+```sh
+docmark check notes.dmk               # Validate a file or directory
+docmark html notes.dmk -o page.html   # Render a standalone, CSP-protected HTML page
+docmark ast notes.dmk                 # Print the JSON document tree
+docmark explain DM060                 # Explain any diagnostic code
+```
+
+Exit codes: `0` clean, `1` document problems found, `2` usage or I/O error. See [`spec/cli.md`](spec/cli.md) for all flags.
+
+## What a `.dmk` File Looks Like
 
 ```text
 @meta {
@@ -54,80 +69,17 @@ fn main() {}
 :::
 ```
 
-Block types: `code`, `math`, `callout` (`info`, `tip`, `warning`, `danger`),
-`table` and `columns` (separated by `+++`). A longer fence such as `::::`
-can wrap a shorter one.
+Block types: `code`, `math`, `callout` (`info`, `tip`, `warning`, `danger`), `table`, and `columns` (separated by `+++`). A longer fence such as `::::` wraps a shorter one.
 
-## Documentation
+## Editor Support (LSP)
 
-| Read                                                           | For                                                                         |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| [`docs/syntax.md`](docs/syntax.md)                             | Every construct, with examples, and a guide for people coming from Markdown |
-| [`docs/ast.md`](docs/ast.md)                                   | The frozen JSON document tree (schema version 1), node by node              |
-| [`docs/roadmap.md`](docs/roadmap.md)                           | Where the project is, and the plan                                          |
-| [`spec/grammar.ebnf`](spec/grammar.ebnf)                       | The formal grammar                                                          |
-| [`spec/errors.md`](spec/errors.md)                             | Every error code (or run `docmark explain DM010`)                           |
-| [`spec/html.md`](spec/html.md)                                 | How blocks become HTML, and the security rules                              |
-| [`spec/cli.md`](spec/cli.md)                                   | Commands, options and exit codes                                            |
-| [`crates/docmark-lsp/README.md`](crates/docmark-lsp/README.md) | LSP setup for Neovim/LazyVim, Helix, and Zed                                |
-| [`SECURITY.md`](SECURITY.md)                                   | What DocMark guarantees, and how to report a problem                        |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md)                           | How the code is organised and what every change needs                       |
-| [`CHANGELOG.md`](CHANGELOG.md)                                 | What changed                                                                |
+`docmark-lsp` provides live diagnostics, go-to-definition, find references, rename, document symbols, hover, and completion.
 
-## Installing
+Setup snippets for Neovim/LazyVim, Helix, and Zed are in [`crates/docmark-lsp/README.md`](crates/docmark-lsp/README.md).
 
-Prebuilt binaries for both `docmark` and `docmark-lsp` are published on
-[GitHub Releases](https://github.com/shunya-bit/DocMark/releases) for Linux (`x86_64` musl, `.deb`, `.rpm`, Arch
-`.pkg.tar.zst`), macOS (`x86_64` and `aarch64`), and Windows (`x86_64`), with SHA-256 checksums.
+## Using the Library
 
-Linux and macOS:
-
-```sh
-curl -fsSL [https://github.com/shunya-bit/DocMark/releases/latest/download/install.sh](https://github.com/shunya-bit/DocMark/releases/latest/download/install.sh) | sh
-```
-
-Windows (PowerShell):
-
-```powershell
-irm [https://github.com/shunya-bit/DocMark/releases/latest/download/install.ps1](https://github.com/shunya-bit/DocMark/releases/latest/download/install.ps1) | iex
-```
-
-To update later, re-run the installer script or use your package manager.
-
-From crates.io (with Rust installed):
-
-```sh
-cargo install docmark-cli docmark-lsp
-```
-
-From source:
-
-```sh
-cargo install --path crates/docmark-cli
-cargo install --path crates/docmark-lsp
-```
-
-## The command line
-
-```sh
-docmark check tests/valid
-docmark html tests/valid/showcase.dmk -o page.html
-docmark ast tests/valid/showcase.dmk
-docmark explain DM010
-```
-
-Or run without installing via `cargo run -p docmark-cli -- check tests/valid`.
-Open `page.html` in a browser to see the result. All commands, options and exit codes are in
-[`spec/cli.md`](spec/cli.md).
-
-## Editor support (`docmark-lsp`)
-
-`docmark-lsp` implements the Language Server Protocol over standard input and output (`Content-Length` framing). It
-provides live diagnostics, document outline, hover cards, go to definition, find references, rename for `{#id}`
-anchors, and completions for `:::`, `@meta`, and `(#id)`. See
-[`crates/docmark-lsp/README.md`](crates/docmark-lsp/README.md).
-
-## Using the library
+Add `docmark-core` to your `Cargo.toml`:
 
 ```rust
 let source = std::fs::read_to_string("notes.dmk")?;
@@ -142,21 +94,48 @@ use docmark_core::{render_html_with, HtmlOptions};
 let page = render_html_with(&document, &HtmlOptions { standalone: true });
 ```
 
-`check` always returns a usable document, even when there are problems.
-Use `render_html(&document)` instead for just the body, to embed in your own page.
-How each block becomes HTML, and the security rules, are in [`spec/html.md`](spec/html.md).
+`check` always returns a usable document, even when there are problems. Use `render_html(&document)` for an HTML body fragment. All HTML escaping and URL/CSP rules are documented in [`spec/html.md`](spec/html.md).
 
-## Layout
+## Status & Roadmap
 
-| Path                  | Contents                                                               |
-| --------------------- | ---------------------------------------------------------------------- |
-| `crates/docmark-core` | The engine: lexer, parsers, tree, validator, HTML renderer             |
-| `crates/docmark-cli`  | The `docmark` program (`src/lib.rs` holds the logic)                   |
-| `crates/docmark-lsp`  | The `docmark-lsp` language server and library                          |
-| `tests/suite/`        | Workspace test code (`tests/lib.rs` has shared helpers)                |
-| `tests/valid/`        | `.dmk` files that must produce no problems, each with a golden `.html` |
-| `tests/invalid/`      | `.dmk` files named `DMxxx_*.dmk`, which must report that code          |
-| `spec/`, `docs/`      | Grammar, error codes, HTML and CLI rules, syntax reference             |
+| Shipped (`v0.1.1`) | Coming in `v0.2.0`+ |
+|--------------------|---------------------|
+| Lexer, block/inline parser with exact source spans | Formatter (`docmark fmt` / `--check`) |
+| Document tree (AST v1) with JSON serialization | Markdown importer (`docmark import`) |
+| Errors (`DM001`–`DM031`) and warnings (`DM040`–`DM060`), including line and inline Markdown-habit checks | Conformance test suite |
+| Safe HTML renderer (escaped, control-char filtered, URL-filtered, CSP) | Richer diagnostics & non-UTF-8 CLI filenames |
+| CLI (`check`, `html`, `ast`, `explain`) | Footnotes, inline math, automatic heading IDs |
+| LSP server (`docmark-lsp`) & cross-platform packages | |
+
+See [`docs/roadmap.md`](docs/roadmap.md) for the full plan.
+
+## Documentation
+
+| Read | For |
+|------|-----|
+| [`docs/syntax.md`](docs/syntax.md) | Every construct, with examples and a guide for Markdown users |
+| [`docs/ast.md`](docs/ast.md) | The JSON document tree, node by node |
+| [`docs/roadmap.md`](docs/roadmap.md) | Where the project is and what's next |
+| [`spec/grammar.ebnf`](spec/grammar.ebnf) | The formal grammar |
+| [`spec/errors.md`](spec/errors.md) | Every error code (or run `docmark explain DM010`) |
+| [`spec/html.md`](spec/html.md) | HTML rendering and security rules |
+| [`spec/cli.md`](spec/cli.md) | Commands, options, and exit codes |
+| [`crates/docmark-lsp/README.md`](crates/docmark-lsp/README.md) | LSP setup for Neovim/LazyVim, Helix, and Zed |
+| [`SECURITY.md`](SECURITY.md) | Security guarantees and reporting vulnerabilities |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Code layout and contributor checklist |
+| [`CHANGELOG.md`](CHANGELOG.md) | Release history |
+
+## Repository Layout
+
+| Path | Contents |
+|------|----------|
+| `crates/docmark-core` | Lexer, parsers, AST, validator, habit linter, HTML renderer |
+| `crates/docmark-cli` | The `docmark` CLI (`src/lib.rs` holds the logic) |
+| `crates/docmark-lsp` | The `docmark-lsp` Language Server Protocol server |
+| `tests/suite/` | Integration tests (`tests/lib.rs` has shared helpers) |
+| `tests/valid/` | Valid `.dmk` fixtures with golden `.html` outputs |
+| `tests/invalid/` | Invalid `DMxxx_*.dmk` fixtures verifying each error code |
+| `spec/`, `docs/` | Grammar, error codes, HTML/CLI specs, syntax guide |
 
 ## Development
 
@@ -169,15 +148,8 @@ cargo test --workspace --locked
 cargo doc --workspace --no-deps --locked
 ```
 
-CI uses `--locked`, so `Cargo.lock` must be committed. After adding or changing a dependency,
-run `cargo build` once and commit the updated `Cargo.lock`.
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the full checklist. Every bug fix needs a test in
-`tests/suite/regression_tests.rs`.
-To cover a new kind of mistake, add a file such as `tests/invalid/DM020_my_case.dmk`.
-After an intended change to the HTML output, refresh the golden files with
-`UPDATE_GOLDEN=1 cargo test --test html` and review the diff.
+CI uses `--locked`, so commit `Cargo.lock` whenever dependencies change. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for full guidelines.
 
 ## License
 
-MIT
+[MIT](LICENSE)
