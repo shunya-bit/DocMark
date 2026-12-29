@@ -382,3 +382,23 @@ fn many_different_backtick_runs_stay_fast() {
         "backtick scanning is too slow"
     );
 }
+
+#[test]
+fn meta_inside_quote_stays_quoted() {
+    let (doc, _) = docmark_core::check("> @meta {\n> title: \"Q\"\n> }\n");
+    assert!(doc.meta.is_none());
+    assert!(matches!(
+        doc.blocks.first(),
+        Some(docmark_core::Block::Quote { .. })
+    ));
+}
+
+#[test]
+fn unclosed_late_meta_stops_at_blank_line_and_keeps_content() {
+    let src = "Intro\n\n@meta {\n\nParagraph after.\n\n- item\n";
+    let (doc, problems) = docmark_core::check(src);
+    assert!(problems.iter().any(|p| p.code == docmark_core::Code::DM010));
+    let html = docmark_core::render_html(&doc);
+    assert!(html.contains("Paragraph after."), "{html}");
+    assert!(html.contains("item"), "{html}");
+}
