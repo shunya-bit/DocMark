@@ -301,6 +301,20 @@ pub fn check(
     Ok(if failed { EXIT_PROBLEMS } else { EXIT_OK })
 }
 
+fn is_same_file(a: &str, b: &str) -> bool {
+    if let (Ok(ca), Ok(cb)) = (fs::canonicalize(a), fs::canonicalize(b)) {
+        if ca == cb {
+            return true;
+        }
+    }
+    #[cfg(unix)]
+    if let (Ok(ma), Ok(mb)) = (fs::metadata(a), fs::metadata(b)) {
+        use std::os::unix::fs::MetadataExt;
+        return ma.dev() == mb.dev() && ma.ino() == mb.ino();
+    }
+    false
+}
+
 /// `docmark html <file>`
 pub fn html(
     args: &[String],
@@ -311,12 +325,7 @@ pub fn html(
     let args = parse_args(args, &["--fragment"], true)?;
     let path = single_path(&args, "html")?;
     if let Some(file) = &args.output {
-        if path != "-"
-            && matches!(
-                (fs::canonicalize(path), fs::canonicalize(file)),
-                (Ok(a), Ok(b)) if a == b
-            )
-        {
+        if path != "-" && is_same_file(path, file) {
             return Err(CliError::Failure(
                 "output would overwrite the input file".into(),
             ));
@@ -335,7 +344,13 @@ pub fn html(
     match &args.output {
         Some(file) => fs::write(file, page)
             .map_err(|e| CliError::Failure(format!("cannot write {file}: {e}")))?,
-        None => out.write_all(page.as_bytes())?,
+        None => {
+            if let Err(e) = out.write_all(page.as_bytes()) {
+                if e.kind() != io::ErrorKind::BrokenPipe {
+                    return Err(CliError::Io(e));
+                }
+            }
+        }
     }
     // The page is produced even when there are errors, but the exit code says so.
     Ok(if errors > 0 { EXIT_PROBLEMS } else { EXIT_OK })

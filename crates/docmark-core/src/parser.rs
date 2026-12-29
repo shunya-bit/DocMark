@@ -68,7 +68,7 @@ pub fn try_parse(source: &str) -> Result<(Document, Vec<Diagnostic>), SourceTooL
     // `@meta` only counts if it is the first non-blank line.
     parser.skip_blank();
     let mut meta = match parser.peek() {
-        Some(line) if line.kind == LineKind::MetaStart => Some(parser.meta()),
+        Some(line) if line.kind == LineKind::MetaStart => Some(parser.meta(false)),
         _ => None,
     };
 
@@ -181,10 +181,20 @@ impl<'a> Parser<'a> {
                 self.error(Code::DM011, "Closing fence has no opener", line.span);
             }
             LineKind::MetaStart => {
-                self.error(Code::DM001, "@meta must come first", line.span);
-                // Read it anyway, so its entries do not become paragraphs.
-                let late = self.meta();
-                self.late_meta.get_or_insert(late);
+                // Only accept late @meta at the top level; indide quote,
+                // callout, columns, or lists it stays ordinary text.
+                if self.depth_base == 0 && self.fences.is_empty() {
+                    self.error(Code::DM001, "@meta must come first", line.span);
+                    let late = self.meta(true);
+                    self.late_meta.get_or_insert(late);
+                } else {
+                    let text = self.text(line.span);
+                    out.push(Block::Paragraph {
+                        inlines: parse_inlines_at(text, &SourceMap::identity(line.span.start)),
+                        span: line.span,
+                    });
+                    self.pos += 1;
+                }
             }
             LineKind::Rule => {
                 self.pos += 1;
@@ -758,7 +768,7 @@ impl<'a> Parser<'a> {
     }
 
     /// The `@meta { ... }` header. `pos` is on the opening line.
-    fn meta(&mut self) -> MetaBlock {
+    fn meta(&mut self, late: bool) -> MetaBlock {
         let open = self.lines[self.pos];
         self.pos += 1;
         let mut entries = BTreeMap::new();
@@ -772,9 +782,14 @@ impl<'a> Parser<'a> {
             ) {
                 break;
             }
+            let text = self.text(line.span).trim();
+            // For a late `@meta`, stop before consuming blank or non- `key:`
+            // lines so following paragraphs and lists are not swallowed.
+            if late && text != "}" && (text.is_empty() || !text.contains(':')) {
+                break;
+            }
             self.pos += 1;
             span = span.merge(line.span);
-            let text = self.text(line.span).trim();
             if text == "}" {
                 return MetaBlock { entries, span };
             }
