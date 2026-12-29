@@ -11,27 +11,40 @@ use docmark_core::{
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
+/// Maximum diagnostics published per document to keep LSP memory bounded.
+pub const MAX_PUBLISHED_DIAGNOSTICS: usize = 1_000;
+
 /// Convert DocMark diagnostics into LSP `Diagnostic` JSON objects.
 ///
 /// Severities map directly: `Severity::Error` -> `1` (Error) and
-/// `Severity::Warning` -> `2` (Warning).
+/// `Severity::Warning` -> `2` (Warning). Caps output at
+/// [`MAX_PUBLISHED_DIAGNOSTICS`] plus one summary diagnostic if truncated.
 pub fn lsp_diagnostics(diagnostics: &[Diagnostic], index: &Utf16Index<'_>) -> Vec<Value> {
-    diagnostics
-        .iter()
-        .map(|d| {
-            let severity = match d.severity {
-                Severity::Error => 1,
-                Severity::Warning => 2,
-            };
-            json!({
-                "range": index.to_range(d.span),
-                "severity": severity,
-                "code": d.code.to_string(),
-                "source": "docmark",
-                "message": d.message,
-            })
-        })
-        .collect()
+    let limit = diagnostics.len().min(MAX_PUBLISHED_DIAGNOSTICS);
+    let mut out = Vec::with_capacity(limit + usize::from(diagnostics.len() > limit));
+    for d in &diagnostics[..limit] {
+        let severity = match d.severity {
+            Severity::Error => 1,
+            Severity::Warning => 2,
+        };
+        out.push(json!({
+            "range": &index.to_range(d.span),
+            "severity": severity,
+            "code": d.code.to_string(),
+            "message": d.message,
+        }));
+    }
+    if diagnostics.len() > MAX_PUBLISHED_DIAGNOSTICS {
+        let omitted = diagnostics.len() - MAX_PUBLISHED_DIAGNOSTICS;
+        let last_span = diagnostics[limit - 1].span;
+        out.push(json!({
+            "range": &index.to_range(last_span),
+            "severity": 2,
+            "source": "docmark",
+            "message": format!("... and {omitted} more diagnostic(s) omitted"),
+        }));
+    }
+    out
 }
 
 /// Build a hierarchical LSP `DocumentSymbol` tree from `@meta` and headings.
@@ -858,5 +871,17 @@ Helpful text.
         let text = cols["insertText"].as_str().unwrap();
         assert!(text.contains("\n+++\n"));
         assert!(!text.contains("\n---\n"));
+    }
+
+    #[test]
+    fn caps_published_diagnostics() {
+        let src = ":::\n".repeat(1_200);
+        let (_, diags) = docmark_core::check(&src);
+        assert!(diags.len() > MAX_PUBLISHED_DIAGNOSTICS);
+        let idx = Utf16Index::new(&src);
+        let out = lsp_diagnostics(&diags, &idx);
+        assert_eq!(out.len(), MAX_PUBLISHED_DIAGNOSTICS + 1);
+        let last = out.last().unwrap()["message"].as_str().unwrap();
+        assert!(last.contains("more diagnostic(s) omitted"), "{last}");
     }
 }

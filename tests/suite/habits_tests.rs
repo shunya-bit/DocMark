@@ -291,6 +291,9 @@ fn hostile_inputs_are_scanned_in_linear_time() {
         "_a _b ".repeat(150_000),
         "```\n".repeat(100_000),
         "|---".repeat(100_000),
+        "<".repeat(100_000) + ">",
+        "<!--".repeat(100_000),
+        "](".repeat(100_000),
     ];
     let started = std::time::Instant::now();
     for source in &sources {

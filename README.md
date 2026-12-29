@@ -1,26 +1,19 @@
 # DocMark
 
-[![CI](https://github.com/shunya-bit/DocMark/actions/workflows/ci.yml/badge.svg)](https://github.com/shunya-bit/DocMark/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/shunya-bit/DocMark)](https://github.com/shunya-bit/DocMark/releases/latest)
-[![crates.io](https://img.shields.io/crates/v/docmark-cli.svg?label=docmark-cli)](https://crates.io/crates/docmark-cli)
-[![crates.io](https://img.shields.io/crates/v/docmark-core.svg?label=docmark-core)](https://crates.io/crates/docmark-core)
-[![crates.io](https://img.shields.io/crates/v/docmark-lsp.svg?label=docmark-lsp)](https://crates.io/crates/docmark-lsp)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-
 A **strict, predictable markup language** (`.dmk`) and toolchain written in Rust — with a CLI, safe HTML renderer, and Language Server Protocol (LSP) server.
 
-Unlike Markdown, DocMark reports real errors with exact line and column numbers (`DM001`–`DM050`) and warns on common Markdown habits (`DM060`) instead of silently misrendering your document.
+Unlike Markdown, DocMark reports errors (`DM001`–`DM031`) and warnings (`DM040`–`DM060`) with exact line and column numbers instead of silently misrendering your document.
 
 ## Install
 
 **Linux / macOS:**
 ```sh
-curl -fsSL https://github.com/shunya-bit/DocMark/releases/latest/download/install.sh | sh
+curl -fsSL [https://github.com/shunya-bit/DocMark/releases/latest/download/install.sh](https://github.com/shunya-bit/DocMark/releases/latest/download/install.sh) | sh
 ```
 
 **Windows (PowerShell):**
 ```powershell
-irm https://github.com/shunya-bit/DocMark/releases/latest/download/install.ps1 | iex
+irm [https://github.com/shunya-bit/DocMark/releases/latest/download/install.ps1](https://github.com/shunya-bit/DocMark/releases/latest/download/install.ps1) | iex
 ```
 
 **Cargo (crates.io):**
@@ -105,12 +98,12 @@ let page = render_html_with(&document, &HtmlOptions { standalone: true });
 
 ## Status & Roadmap
 
-| Shipped (`v0.1.0`) | Coming in `v0.2.0`+ |
+| Shipped (`v0.1.1`) | Coming in `v0.2.0`+ |
 |--------------------|---------------------|
 | Lexer, block/inline parser with exact source spans | Formatter (`docmark fmt` / `--check`) |
-| Document tree (AST) with JSON serialization | Markdown importer (`docmark import`) |
-| Diagnostics (`DM001`–`DM060`) & validator | Conformance test suite |
-| Safe HTML renderer (escaped, URL-filtered, CSP) | Richer diagnostics & non-UTF-8 CLI filenames |
+| Document tree (AST v1) with JSON serialization | Markdown importer (`docmark import`) |
+| Errors (`DM001`–`DM031`) and warnings (`DM040`–`DM060`), including line and inline Markdown-habit checks | Conformance test suite |
+| Safe HTML renderer (escaped, control-char filtered, URL-filtered, CSP) | Richer diagnostics & non-UTF-8 CLI filenames |
 | CLI (`check`, `html`, `ast`, `explain`) | Footnotes, inline math, automatic heading IDs |
 | LSP server (`docmark-lsp`) & cross-platform packages | |
 
