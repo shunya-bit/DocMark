@@ -89,7 +89,7 @@ jobs:
       - run: ./target/release/docmark --version
       - run: ./target/release/docmark check tests/valid
       - run: ./target/release/docmark ast --compact tests/valid/sample.dmk
-      - run: cargo package --workspace --locked
+      - run: cargo package --workspace --exclude docmark-tests --locked
 
   # The core must keep compiling for the browser.
   wasm:
