@@ -3,6 +3,7 @@
 use crate::{CliError, EXIT_FAILURE, EXIT_OK, EXIT_PROBLEMS};
 use docmark_core::{check as check_source, render_html_with, Code, Diagnostic, HtmlOptions};
 use docmark_core::{LineIndex, Severity};
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -14,22 +15,26 @@ use std::path::{Path, PathBuf};
 /// What the user typed after the command name.
 struct Args {
     /// Files and folders (`-` means standard input).
-    paths: Vec<String>,
+    paths: Vec<OsString>,
     /// Flags such as `--fragment`.
-    flags: Vec<String>,
+    flags: Vec<&'static str>,
     /// The value of `-o` / `--output`.
-    output: Option<String>,
+    output: Option<PathBuf>,
 }
 
 impl Args {
     fn has(&self, flag: &str) -> bool {
-        self.flags.iter().any(|f| f == flag)
+        self.flags.contains(&flag)
     }
 }
 
 /// Split `args` into paths, flags and `--output`. Only `flags` are accepted
 /// as options; anything else starting with `-` is a usage error.
-fn parse_args(args: &[String], flags: &[&str], takes_output: bool) -> Result<Args, CliError> {
+fn parse_args(
+    args: &[OsString],
+    flags: &'static [&'static str],
+    takes_output: bool,
+) -> Result<Args, CliError> {
     let mut parsed = Args {
         paths: Vec::new(),
         flags: Vec::new(),
@@ -38,30 +43,43 @@ fn parse_args(args: &[String], flags: &[&str], takes_output: bool) -> Result<Arg
     let mut iter = args.iter();
     let mut only_paths = false; // after `--`, everything is a path
     while let Some(arg) = iter.next() {
-        if only_paths || arg == "-" || !arg.starts_with('-') {
+        if only_paths || arg == OsStr::new("-") {
             parsed.paths.push(arg.clone());
             continue;
         }
-        match arg.as_str() {
+        let Some(text) = arg.to_str() else {
+            parsed.paths.push(arg.clone());
+            continue;
+        };
+        if !text.starts_with('-') {
+            parsed.paths.push(arg.clone());
+            continue;
+        }
+        match text {
             "--" => only_paths = true,
             "-h" | "--help" => return Err(CliError::Help),
             "-o" | "--output" if takes_output => {
                 let value = iter
                     .next()
-                    .ok_or_else(|| CliError::Usage(format!("`{arg}` needs a file name")))?;
-                parsed.output = Some(value.clone());
+                    .ok_or_else(|| CliError::Usage(format!("`{text}` needs a file name")))?;
+                parsed.output = Some(PathBuf::from(value));
             }
-            flag if flags.contains(&flag) => parsed.flags.push(flag.to_string()),
-            other => return Err(CliError::Usage(format!("unknown option `{other}`"))),
+            flag => {
+                if let Some(&known) = flags.iter().find(|&&f| f == flag) {
+                    parsed.flags.push(known);
+                } else {
+                    return Err(CliError::Usage(format!("unknown option `{flag}`")));
+                }
+            }
         }
     }
     Ok(parsed)
 }
 
 /// The one file a command works on.
-fn single_path<'a>(args: &'a Args, command: &str) -> Result<&'a str, CliError> {
+fn single_path<'a>(args: &'a Args, command: &str) -> Result<&'a Path, CliError> {
     match args.paths.as_slice() {
-        [path] => Ok(path),
+        [path] => Ok(Path::new(path)),
         _ => Err(CliError::Usage(format!(
             "`{command}` needs exactly one file (or - for standard input)"
         ))),
@@ -73,22 +91,24 @@ fn single_path<'a>(args: &'a Args, command: &str) -> Result<&'a str, CliError> {
 // ---------------------------------------------------------------------
 
 /// How a path is shown in messages.
-fn display(path: &str) -> &str {
-    if path == "-" {
-        "<stdin>"
+fn display(path: &Path) -> String {
+    if path == Path::new("-") {
+        "<stdin>".to_string()
     } else {
-        path
+        path.to_string_lossy().into_owned()
     }
 }
 
-/// Escape control characters (C0, DEL, C1) so untrusted names and messages
-/// cannot emit ANSI escape sequences or manipulate terminal output.
+/// Escape control characters (C0, DEL, C1) and Unicode bidi overrides/isolates
+/// so untrusted names and messages cannot manipulate terminal output.
 pub(crate) fn sanitize_terminal(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         let code = c as u32;
         if code <= 0x1F || (0x7F..=0x9F).contains(&code) {
             out.push_str(&format!("\\x{code:02x}"));
+        } else if (0x202A..=0x202E).contains(&code) || (0x2066..=0x2069).contains(&code) {
+            out.push_str(&format!("\\u{{{code:04x}}}"));
         } else {
             out.push(c);
         }
@@ -109,14 +129,14 @@ fn ignore_pipe(result: io::Result<()>) -> io::Result<()> {
 const MAX_SOURCE: u64 = u32::MAX as u64;
 
 /// Read a whole file (or standard input) as UTF-8 text.
-fn read_source(path: &str, stdin: &mut dyn Read) -> Result<String, CliError> {
+fn read_source(path: &Path, stdin: &mut dyn Read) -> Result<String, CliError> {
     read_limited(path, stdin, MAX_SOURCE)
 }
 
 /// Like [`read_source`], with the size limit as a parameter. The limit is
 /// checked before the data is loaded, so a huge file is refused without
 /// filling the computer's memory.
-fn read_limited(path: &str, stdin: &mut dyn Read, limit: u64) -> Result<String, CliError> {
+fn read_limited(path: &Path, stdin: &mut dyn Read, limit: u64) -> Result<String, CliError> {
     let too_large = || {
         CliError::Failure(format!(
             "{}: file is too large (the limit is {limit} bytes)",
@@ -124,13 +144,14 @@ fn read_limited(path: &str, stdin: &mut dyn Read, limit: u64) -> Result<String, 
         ))
     };
     let mut bytes = Vec::new();
-    if path == "-" {
+    if path == Path::new("-") {
         // Read at most one byte past the limit, which is enough to notice.
         Read::take(&mut *stdin, limit + 1)
             .read_to_end(&mut bytes)
             .map_err(|e| CliError::Failure(format!("cannot read standard input: {e}")))?;
     } else {
-        let cannot = |e: io::Error| CliError::Failure(format!("cannot read {path}: {e}"));
+        let cannot =
+            |e: io::Error| CliError::Failure(format!("cannot read {}: {e}", display(path)));
         if fs::metadata(path).map_err(cannot)?.len() > limit {
             return Err(too_large());
         }
@@ -173,19 +194,24 @@ fn report(
 /// Expand files and folders into a list of files, folders in sorted order.
 /// Anything that cannot be read is described in `unreadable` instead of
 /// being skipped silently.
-fn collect_files(paths: &[String], unreadable: &mut Vec<String>) -> Result<Vec<String>, CliError> {
+fn collect_files(
+    paths: &[OsString],
+    unreadable: &mut Vec<String>,
+) -> Result<Vec<PathBuf>, CliError> {
     let mut files = Vec::new();
-    for path in paths {
-        if path == "-" {
-            files.push(path.clone());
+    for raw in paths {
+        let path = Path::new(raw);
+        if path == Path::new("-") {
+            files.push(path.to_path_buf());
             continue;
         }
-        let meta = fs::metadata(path).map_err(|e| CliError::Failure(format!("{path}: {e}")))?;
+        let meta =
+            fs::metadata(path).map_err(|e| CliError::Failure(format!("{}: {e}", display(path))))?;
         if meta.is_dir() {
-            walk(Path::new(path), &mut files, unreadable);
+            walk(path, &mut files, unreadable);
         } else {
             // A file named on purpose is checked whatever its extension.
-            files.push(path.clone());
+            files.push(path.to_path_buf());
         }
     }
     Ok(files)
@@ -193,7 +219,7 @@ fn collect_files(paths: &[String], unreadable: &mut Vec<String>) -> Result<Vec<S
 
 /// Add every `.dmk` file below `dir`. Symbolic links are not followed, so
 /// a link loop cannot cause endless searching.
-fn walk(dir: &Path, files: &mut Vec<String>, unreadable: &mut Vec<String>) {
+fn walk(dir: &Path, files: &mut Vec<PathBuf>, unreadable: &mut Vec<String>) {
     let listing = match fs::read_dir(dir) {
         Ok(listing) => listing,
         Err(e) => {
@@ -210,8 +236,10 @@ fn walk(dir: &Path, files: &mut Vec<String>, unreadable: &mut Vec<String>) {
     }
     entries.sort();
     for path in entries {
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
-        let name = name.unwrap_or_default();
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let kind = match fs::symlink_metadata(&path) {
             Ok(meta) => meta.file_type(),
             Err(e) => {
@@ -228,7 +256,7 @@ fn walk(dir: &Path, files: &mut Vec<String>, unreadable: &mut Vec<String>) {
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("dmk"))
         {
-            files.push(path.to_string_lossy().into_owned());
+            files.push(path);
         }
     }
 }
@@ -239,7 +267,7 @@ fn walk(dir: &Path, files: &mut Vec<String>, unreadable: &mut Vec<String>) {
 
 /// `docmark check <path>...`
 pub fn check(
-    args: &[String],
+    args: &[OsString],
     stdin: &mut dyn Read,
     out: &mut dyn Write,
     err: &mut dyn Write,
@@ -251,7 +279,13 @@ pub fn check(
         ));
     }
     // Standard input can only be read once.
-    if args.paths.iter().filter(|p| *p == "-").count() > 1 {
+    if args
+        .paths
+        .iter()
+        .filter(|p| p.as_os_str() == OsStr::new("-"))
+        .count()
+        > 1
+    {
         return Err(CliError::Usage(
             "standard input (-) can only be given once".into(),
         ));
@@ -283,7 +317,7 @@ pub fn check(
             Err(other) => return Err(other),
         };
         let (_, problems) = check_source(&source);
-        let (e, w) = report(out, display(path), &source, &problems)?;
+        let (e, w) = report(out, &display(path), &source, &problems)?;
         errors += e;
         warnings += w;
     }
@@ -301,7 +335,7 @@ pub fn check(
     Ok(if failed { EXIT_PROBLEMS } else { EXIT_OK })
 }
 
-fn is_same_file(a: &str, b: &str) -> bool {
+fn is_same_file(a: &Path, b: &Path) -> bool {
     if let (Ok(ca), Ok(cb)) = (fs::canonicalize(a), fs::canonicalize(b)) {
         if ca == cb {
             return true;
@@ -317,7 +351,7 @@ fn is_same_file(a: &str, b: &str) -> bool {
 
 /// `docmark html <file>`
 pub fn html(
-    args: &[String],
+    args: &[OsString],
     stdin: &mut dyn Read,
     out: &mut dyn Write,
     err: &mut dyn Write,
@@ -325,7 +359,7 @@ pub fn html(
     let args = parse_args(args, &["--fragment"], true)?;
     let path = single_path(&args, "html")?;
     if let Some(file) = &args.output {
-        if path != "-" && is_same_file(path, file) {
+        if path != Path::new("-") && is_same_file(path, file) {
             return Err(CliError::Failure(
                 "output would overwrite the input file".into(),
             ));
@@ -335,7 +369,7 @@ pub fn html(
 
     let (doc, problems) = check_source(&source);
     // Problems go to the error stream so they never mix into the HTML.
-    let (errors, _) = report(err, display(path), &source, &problems)?;
+    let (errors, _) = report(err, &display(path), &source, &problems)?;
 
     let options = HtmlOptions {
         standalone: !args.has("--fragment"),
@@ -343,7 +377,7 @@ pub fn html(
     let page = render_html_with(&doc, &options);
     match &args.output {
         Some(file) => fs::write(file, page)
-            .map_err(|e| CliError::Failure(format!("cannot write {file}: {e}")))?,
+            .map_err(|e| CliError::Failure(format!("cannot write {}: {e}", file.display())))?,
         None => {
             if let Err(e) = out.write_all(page.as_bytes()) {
                 if e.kind() != io::ErrorKind::BrokenPipe {
@@ -358,7 +392,7 @@ pub fn html(
 
 /// `docmark ast <file>`
 pub fn ast(
-    args: &[String],
+    args: &[OsString],
     stdin: &mut dyn Read,
     out: &mut dyn Write,
     err: &mut dyn Write,
@@ -368,20 +402,26 @@ pub fn ast(
     let source = read_source(path, stdin)?;
 
     let (doc, problems) = check_source(&source);
-    let (errors, _) = report(err, display(path), &source, &problems)?;
+    let (errors, _) = report(err, &display(path), &source, &problems)?;
 
     let written = if args.has("--compact") {
         serde_json::to_writer(&mut *out, &doc)
     } else {
         serde_json::to_writer_pretty(&mut *out, &doc)
     };
-    written.map_err(|e| CliError::Io(e.into()))?;
-    writeln!(out)?;
+    if let Err(e) = written {
+        let io_err: io::Error = e.into();
+        if io_err.kind() != io::ErrorKind::BrokenPipe {
+            return Err(CliError::Io(io_err));
+        }
+    } else {
+        ignore_pipe(writeln!(out))?;
+    }
     Ok(if errors > 0 { EXIT_PROBLEMS } else { EXIT_OK })
 }
 
 /// `docmark explain [CODE]`
-pub fn explain(args: &[String], out: &mut dyn Write) -> Result<u8, CliError> {
+pub fn explain(args: &[OsString], out: &mut dyn Write) -> Result<u8, CliError> {
     let args = parse_args(args, &[], false)?;
     match args.paths.as_slice() {
         [] => {
@@ -394,9 +434,10 @@ pub fn explain(args: &[String], out: &mut dyn Write) -> Result<u8, CliError> {
             }
         }
         [name] => {
-            let code = Code::from_name(name).ok_or_else(|| {
+            let text = name.to_string_lossy();
+            let code = Code::from_name(&text).ok_or_else(|| {
                 CliError::Usage(format!(
-                    "unknown error code `{name}`; run `docmark explain` to list them"
+                    "unknown error code `{text}`; run `docmark explain` to list them"
                 ))
             })?;
             writeln!(out, "{code}: {}\n\n{}", code.title(), code.explanation())?;
@@ -414,10 +455,10 @@ mod tests {
     #[test]
     fn size_limit_is_checked_for_standard_input() {
         let mut ok: &[u8] = b"12345";
-        assert_eq!(read_limited("-", &mut ok, 5).unwrap(), "12345");
+        assert_eq!(read_limited(Path::new("-"), &mut ok, 5).unwrap(), "12345");
         let mut big: &[u8] = b"123456";
         assert!(matches!(
-            read_limited("-", &mut big, 5),
+            read_limited(Path::new("-"), &mut big, 5),
             Err(CliError::Failure(m)) if m.contains("too large")
         ));
     }
@@ -426,22 +467,27 @@ mod tests {
     fn size_limit_is_checked_for_files_before_reading() {
         let path = std::env::temp_dir().join(format!("docmark-limit-{}.dmk", std::process::id()));
         fs::write(&path, "123456").expect("write file");
-        let name = path.to_string_lossy().into_owned();
         let mut none: &[u8] = b"";
-        assert!(read_limited(&name, &mut none, 6).is_ok());
-        let refused = read_limited(&name, &mut none, 5);
+        assert!(read_limited(&path, &mut none, 6).is_ok());
+        let refused = read_limited(&path, &mut none, 5);
         let _ = fs::remove_file(&path);
         assert!(matches!(refused, Err(CliError::Failure(m)) if m.contains("too large")));
     }
 
     #[test]
-    fn sanitize_terminal_escapes_control_and_ansi_sequences() {
-        let dirty = "a\x1b[31mred\x07\r\n\x7f\u{009b}2J.dm";
+    fn sanitize_terminal_escapes_control_ansi_and_bidi_sequences() {
+        let dirty = "a\x1b[31mred\x07\r\n\x7f\u{009b}2J\u{202e}txt\u{2066}.dmk";
         let clean = sanitize_terminal(dirty);
-        assert_eq!(clean, r"a\x1b[31mred\x07\x0d\x0a\x7f\x9b2J.dm");
+        assert_eq!(
+            clean,
+            r"a\x1b[31mred\x07\x0d\x0a\x7f\x9b2J\u{202e}txt\u{2066}.dmk"
+        );
         assert!(clean.chars().all(|c| {
             let code = c as u32;
-            code > 0x1F && !(0x7F..=0x9F).contains(&code)
+            code > 0x1F
+                && !(0x7F..=0x9F).contains(&code)
+                && !(0x202A..=0x202E).contains(&code)
+                && !(0x2066..=0x2069).contains(&code)
         }));
     }
 
@@ -461,7 +507,7 @@ mod tests {
     fn broken_pipe_preserves_problem_exit_code() {
         let path = std::env::temp_dir().join(format!("docmark-pipe-{}.dmk", std::process::id()));
         fs::write(&path, ":::unknown\nhi\n:::\n").expect("write file");
-        let args = vec![path.to_string_lossy().into_owned()];
+        let args = vec![path.clone().into_os_string()];
         let mut stdin: &[u8] = b"";
         let mut err = Vec::new();
         let code =
@@ -474,8 +520,8 @@ mod tests {
     fn html_refuses_to_overwrite_input_file() {
         let path = std::env::temp_dir().join(format!("docmark-same-{}.dmk", std::process::id()));
         fs::write(&path, "# Hi\n").expect("write file");
-        let name = path.to_string_lossy().into_owned();
-        let args = vec![name.clone(), "-o".into(), name];
+        let os = path.clone().into_os_string();
+        let args = vec![os.clone(), OsString::from("-o"), os];
         let mut stdin: &[u8] = b"";
         let mut out = Vec::new();
         let mut err = Vec::new();
@@ -491,7 +537,7 @@ mod tests {
 
     #[test]
     fn check_sanitizes_read_error_messages() {
-        let dirty_name = format!("missing-\x1b[31mred-{}.dmk", std::process::id());
+        let dirty_name = OsString::from(format!("missing-\x1b[31mred-{}.dmk", std::process::id()));
         let args = vec![dirty_name];
         let mut stdin: &[u8] = b"";
         let mut out = Vec::new();
