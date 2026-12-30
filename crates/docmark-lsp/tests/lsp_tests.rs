@@ -1,6 +1,6 @@
 //! Integration tests exercising `docmark_lsp::Server` over framed JSON-RPC.
 
-use docmark_lsp::protocol::write_message;
+use docmark_lsp::protocol::{write_message, MAX_MESSAGE_BYTES};
 use docmark_lsp::Server;
 use serde_json::{json, Value};
 use std::io::{self, BufRead, Read};
@@ -35,7 +35,7 @@ fn parse_all_messages(bytes: &[u8]) -> Vec<Value> {
             if n == 0 {
                 return out;
             }
-            let trimmed = header.trim_end_matches(&['\r', '\n'][..]);
+            let trimmed = header.trim_end_matches(['\r', '\n']);
             if trimmed.is_empty() {
                 break;
             }
@@ -205,4 +205,75 @@ fn definition_references_and_rename_over_protocol() {
     assert_eq!(edits.len(), 2);
     assert_eq!(edits[0]["newText"], "dest");
     assert_eq!(edits[1]["newText"], "dest");
+}
+
+#[test]
+fn malformed_json_body_returns_parse_error_and_continues() {
+    let body = b"{oops";
+    let mut input = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+    input.extend_from_slice(body);
+    write_message(
+        &mut input,
+        &json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
+    )
+    .expect("encode initialize");
+
+    let mut reader = io::Cursor::new(input);
+    let mut output = Vec::new();
+    let mut server = Server::new();
+    server.run(&mut reader, &mut output).expect("server run");
+
+    let msgs = parse_all_messages(&output);
+    assert_eq!(msgs.len(), 2);
+    assert_eq!(msgs[0]["error"]["code"], -32700);
+    assert_eq!(msgs[1]["id"], 1);
+}
+
+#[test]
+fn oversized_message_returns_error_and_keeps_open_docs() {
+    let uri = "file:///keep.dmk";
+    let mut input = Vec::new();
+    write_message(
+        &mut input,
+        &json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": uri,
+                    "languageId": "docmark",
+                    "version": 1,
+                    "text": "# Kept {#kept}\n"
+                }
+            }
+        }),
+    )
+    .expect("encode didOpen");
+
+    let big_len = MAX_MESSAGE_BYTES + 16;
+    input.extend_from_slice(format!("Content-Length: {big_len}\r\n\r\n").as_bytes());
+    input.extend(vec![b' '; big_len]);
+
+    write_message(
+        &mut input,
+        &json!({
+            "jsonrpc": "2.0",
+            "id": 42,
+            "method": "textDocument/documentSymbol",
+            "params": { "textDocument": { "uri": uri } }
+        }),
+    )
+    .expect("encode documentSymbol");
+
+    let mut reader = io::Cursor::new(input);
+    let mut output = Vec::new();
+    let mut server = Server::new();
+    server.run(&mut reader, &mut output).expect("server run");
+
+    let msgs = parse_all_messages(&output);
+    assert_eq!(msgs.len(), 3);
+    assert_eq!(msgs[0]["method"], "textDocument/publishDiagnostics");
+    assert_eq!(msgs[1]["error"]["code"], -32600);
+    assert_eq!(msgs[2]["id"], 42);
+    assert_eq!(msgs[2]["result"][0]["name"], "Kept");
 }

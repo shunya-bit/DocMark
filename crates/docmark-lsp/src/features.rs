@@ -68,7 +68,7 @@ pub fn document_symbols(doc: &Document, index: &Utf16Index<'_>) -> Vec<Value> {
     }
 
     let mut stack: Vec<(u8, Value)> = Vec::new();
-    for block in &doc.blocks {
+    visit_blocks(&doc.blocks, &mut |block| {
         if let Block::Heading {
             level,
             id,
@@ -102,7 +102,7 @@ pub fn document_symbols(doc: &Document, index: &Utf16Index<'_>) -> Vec<Value> {
             }
             stack.push((*level, symbol));
         }
-    }
+    });
 
     while let Some((_, finished)) = stack.pop() {
         attach_symbol(&mut stack, &mut root, finished);
@@ -302,7 +302,7 @@ pub fn references(
     visit_inlines(&doc.blocks, &mut |inline| {
         if let Inline::Link { url, span, .. } = inline {
             if url.strip_prefix('#') == Some(id.as_str()) {
-                let range = find_id_range(source, *span, &id, "(#", ")", index)
+                let range = find_link_id_range(source, *span, &id, index)
                     .unwrap_or_else(|| index.to_range(*span));
                 locations.push(json!({ "uri": uri, "range": range }));
             }
@@ -316,8 +316,8 @@ pub fn references(
 /// `[label](#id)` reference pointing to it.
 ///
 /// Leading `#` characters and surrounding whitespace in `new_name` are trimmed.
-/// Returns `None` if `new_name` is empty, contains whitespace, or if no
-/// heading id is under `pos`.
+/// Returns `None` if `new_name` is empty, contains invalid characters,
+/// collides with an existing heading id, or if no heading id is under `pos`.
 pub fn rename(
     uri: &str,
     source: &str,
@@ -337,6 +337,10 @@ pub fn rename(
 
     let offset = index.to_byte_offset(pos) as u32;
     let old_id = id_at_offset(doc, offset)?;
+    if clean != old_id && find_heading(doc, clean).is_some() {
+        return None;
+    }
+
     let mut edits = Vec::new();
 
     if let Some((_, _, h_span)) = find_heading(doc, &old_id) {
@@ -348,7 +352,7 @@ pub fn rename(
     visit_inlines(&doc.blocks, &mut |inline| {
         if let Inline::Link { url, span, .. } = inline {
             if url.strip_prefix('#') == Some(old_id.as_str()) {
-                if let Some(range) = find_id_range(source, *span, &old_id, "(#", ")", index) {
+                if let Some(range) = find_link_id_range(source, *span, &old_id, index) {
                     edits.push(json!({ "range": range, "newText": clean }));
                 }
             }
@@ -544,6 +548,38 @@ fn find_id_range(
     Some(index.to_range(Span::new(id_start as u32, id_end as u32)))
 }
 
+fn find_link_id_range(source: &str, span: Span, id: &str, index: &Utf16Index<'_>) -> Option<Range> {
+    let start = span.start as usize;
+    let end = (span.end as usize).min(source.len());
+    if start >= end || !source.is_char_boundary(start) || !source.is_char_boundary(end) {
+        return None;
+    }
+    let slice = &source[start..end];
+    let open = slice.rfind("(#")?;
+    let rest = &slice[open + 2..];
+    let close = rest.find(')')?;
+    let raw_target = &rest[..close];
+
+    let mut unescaped = String::with_capacity(raw_target.len());
+    let mut chars = raw_target.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                unescaped.push(next);
+            }
+        } else {
+            unescaped.push(c);
+        }
+    }
+    if unescaped != id {
+        return None;
+    }
+
+    let id_start = start + open + 2;
+    let id_end = id_start + close;
+    Some(index.to_range(Span::new(id_start as u32, id_end as u32)))
+}
+
 fn visit_blocks(blocks: &[Block], f: &mut impl FnMut(&Block)) {
     for block in blocks {
         f(block);
@@ -718,6 +754,18 @@ Helpful text.
     }
 
     #[test]
+    fn document_symbols_includes_nested_container_headings() {
+        let src = ":::callout [type=\"info\"]\n## Inside {#inside}\n:::\n";
+        let (doc, _) = check(src);
+        let idx = Utf16Index::new(src);
+        let symbols = document_symbols(&doc, &idx);
+
+        assert_eq!(symbols.len(), 1);
+        assert_eq!(symbols[0]["name"], "Inside");
+        assert_eq!(symbols[0]["detail"], "#inside");
+    }
+
+    #[test]
     fn resolves_definition_and_references() {
         let (doc, _) = check(SAMPLE);
         let idx = Utf16Index::new(SAMPLE);
@@ -851,6 +899,24 @@ Helpful text.
             link_start,
             src.lines().nth(2).unwrap().rfind("#old").unwrap() as u64 + 1
         );
+    }
+
+    #[test]
+    fn rename_refuses_collision_and_handles_escaped_target() {
+        let src = "# One {#one}\n\n## Two {#a-b}\n\nSee [two](#a\\-b).\n";
+        let (doc, _) = check(src);
+        let idx = Utf16Index::new(src);
+        let uri = "file:///escape.dmk";
+        let pos = Position {
+            line: 2,
+            character: 4,
+        };
+
+        assert!(rename(uri, src, &doc, &idx, pos, "one").is_none());
+
+        let edit = rename(uri, src, &doc, &idx, pos, "renamed").expect("rename edit");
+        let edits = edit["changes"][uri].as_array().expect("edits array");
+        assert_eq!(edits.len(), 2);
     }
 
     #[test]
