@@ -1,7 +1,7 @@
 # Release pipeline (roadmap step 1.5).
 #
 # Triggers:
-#   - Pushing a version tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`)
+#   - Pushing a version tag (e.g. `git tag v0.1.2 && git push origin v0.1.2`)
 #     builds every package, writes SHA-256 checksums, and creates a GitHub Release.
 #   - Running manually from the Actions tab ("Run workflow") does a dry run:
 #     it builds everything and uploads a `release-bundle` artifact without publishing.
@@ -96,9 +96,15 @@ jobs:
         if: matrix.archive == 'tar.gz'
         shell: bash
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
-            VERSION="0.1.0"
+          CARGO_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            if [[ "$VERSION" != "$CARGO_VERSION" ]]; then
+              echo "error: tag v${VERSION} does not match Cargo.toml version ${CARGO_VERSION}" >&2
+              exit 1
+            fi
+          else
+            VERSION="$CARGO_VERSION"
           fi
           NAME="docmark-${VERSION}-${{ matrix.target }}"
           mkdir -p "dist/${NAME}"
@@ -124,7 +130,15 @@ jobs:
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
-          $version = if ($env:GITHUB_REF -like 'refs/tags/v*') { $env:GITHUB_REF_NAME.TrimStart('v') } else { '0.1.0' }
+          $cargoVersion = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $version = $env:GITHUB_REF_NAME.TrimStart('v')
+            if ($version -ne $cargoVersion) {
+              throw "tag v$version does not match Cargo.toml version $cargoVersion"
+            }
+          } else {
+            $version = $cargoVersion
+          }
           $name = "docmark-$version-${{ matrix.target }}"
           $dir = "dist/$name"
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -162,9 +176,15 @@ jobs:
       - name: Build .deb (Debian / Ubuntu)
         run: |
           chmod 755 bin/docmark bin/docmark-lsp
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
-            VERSION="0.1.0"
+          CARGO_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            if [[ "$VERSION" != "$CARGO_VERSION" ]]; then
+              echo "error: tag v${VERSION} does not match Cargo.toml version ${CARGO_VERSION}" >&2
+              exit 1
+            fi
+          else
+            VERSION="$CARGO_VERSION"
           fi
           tilde='~'
           DEB_VER="${VERSION//-/$tilde}"
@@ -191,9 +211,15 @@ jobs:
       - name: Build .rpm (Fedora / RHEL / openSUSE)
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
-            VERSION="0.1.0"
+          CARGO_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            if [[ "$VERSION" != "$CARGO_VERSION" ]]; then
+              echo "error: tag v${VERSION} does not match Cargo.toml version ${CARGO_VERSION}" >&2
+              exit 1
+            fi
+          else
+            VERSION="$CARGO_VERSION"
           fi
           tilde='~'
           RPM_VER="${VERSION//-/$tilde}"
@@ -272,9 +298,15 @@ jobs:
       # makepkg refuses to run as root, so build under a temporary `builder` user.
       - name: Build .pkg.tar.zst with makepkg
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
-            VERSION="0.1.0"
+          CARGO_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            if [[ "$VERSION" != "$CARGO_VERSION" ]]; then
+              echo "error: tag v${VERSION} does not match Cargo.toml version ${CARGO_VERSION}" >&2
+              exit 1
+            fi
+          else
+            VERSION="$CARGO_VERSION"
           fi
           PKG_VER="${VERSION//-/_}"
           chmod 755 bin/docmark bin/docmark-lsp

@@ -220,7 +220,7 @@ fn is_trailing_backslash(line: &str) -> bool {
 }
 
 /// `[label]: https://...`, `[label]: http://...`, `[label]: mailto:...`,
-/// `[label]: /path`, or `[label]: #anchor`.
+/// `[label]: /path`, `[label]: #anchor`, or `[label]: docs/page.html`.
 fn is_ref_link_def(line: &str) -> bool {
     let Some(rest) = line.strip_prefix('[') else {
         return false;
@@ -232,12 +232,14 @@ fn is_ref_link_def(line: &str) -> bool {
         return false;
     }
     let target = after.trim_start();
-    !target.is_empty()
-        && (target.starts_with("http://")
-            || target.starts_with("https://")
-            || target.starts_with("mailto:")
-            || target.starts_with('/')
-            || target.starts_with('#'))
+    let first = target.split_whitespace().next().unwrap_or("");
+    !first.is_empty()
+        && (first.starts_with("http://")
+            || first.starts_with("https://")
+            || first.starts_with("mailto:")
+            || first.starts_with('/')
+            || first.starts_with('#')
+            || first.contains('/'))
 }
 
 // ---------------------------------------------------------------------
@@ -589,7 +591,9 @@ fn is_autolink(inner: &str) -> bool {
     false
 }
 
-/// Closing (`/`), self-closing, or opening tag with a known lowercase HTML tag name.
+/// Closing (`/`), self-closing, or opening tag with a known HTML tag name
+/// (matched case-insensitively). Requires attributes after whitespace to
+/// contain `=` or end with `/` so prose like `a <b and c> d` is ignored.
 fn is_raw_html_tag(inner: &str) -> bool {
     if inner.is_empty() || inner.len() > 1024 {
         return false;
@@ -599,13 +603,18 @@ fn is_raw_html_tag(inner: &str) -> bool {
         return false;
     }
     let rest = inner.strip_prefix('/').unwrap_or(inner);
+    let self_closing = rest.trim_end().ends_with('/');
     let rest = rest.strip_suffix('/').unwrap_or(rest).trim_end();
     if rest.is_empty() {
         return false;
     }
     let name_end = rest.find(|c: char| c.is_whitespace()).unwrap_or(rest.len());
     let name = &rest[..name_end];
-    HTML_TAGS.contains(&name)
+    if !HTML_TAGS.contains(&name.to_ascii_lowercase().as_str()) {
+        return false;
+    }
+    let after_name = &rest[name_end..];
+    after_name.is_empty() || self_closing || after_name.contains('=')
 }
 
 /// Find `_text_` and `__text__` in a piece of source text. Returns

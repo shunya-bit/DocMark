@@ -6,6 +6,7 @@
 
 mod commands;
 
+use std::ffi::OsString;
 use std::io::{self, Read, Write};
 
 /// Exit code: everything is fine.
@@ -65,23 +66,40 @@ impl From<io::Error> for CliError {
     }
 }
 
-/// Run the program. `args` excludes the program name. Returns the exit code.
+/// Run the program with UTF-8 string arguments. `args` excludes the program name.
 pub fn run(args: &[String], stdin: &mut dyn Read, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+    let os_args: Vec<OsString> = args.iter().map(OsString::from).collect();
+    run_os(&os_args, stdin, out, err)
+}
+
+/// Run the program preserving raw OS arguments so non-UTF-8 file names are
+/// opened and written accurately. `args` excludes the program name.
+pub fn run_os(
+    args: &[OsString],
+    stdin: &mut dyn Read,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
     let Some((command, rest)) = args.split_first() else {
         let _ = write!(err, "{USAGE}");
         return EXIT_FAILURE;
     };
 
-    let result = match command.as_str() {
-        "check" => commands::check(rest, stdin, out, err),
-        "html" => commands::html(rest, stdin, out, err),
-        "ast" => commands::ast(rest, stdin, out, err),
-        "explain" => commands::explain(rest, out),
-        "help" | "-h" | "--help" => Err(CliError::Help),
-        "-V" | "--version" | "version" => writeln!(out, "docmark {}", env!("CARGO_PKG_VERSION"))
-            .map(|()| EXIT_OK)
-            .map_err(CliError::Io),
-        other => Err(CliError::Usage(format!("unknown command `{other}`"))),
+    let result = match command.to_str() {
+        Some("check") => commands::check(rest, stdin, out, err),
+        Some("html") => commands::html(rest, stdin, out, err),
+        Some("ast") => commands::ast(rest, stdin, out, err),
+        Some("explain") => commands::explain(rest, out),
+        Some("help" | "-h" | "--help") => Err(CliError::Help),
+        Some("-V" | "--version" | "version") => {
+            writeln!(out, "docmark {}", env!("CARGO_PKG_VERSION"))
+                .map(|()| EXIT_OK)
+                .map_err(CliError::Io)
+        }
+        _ => Err(CliError::Usage(format!(
+            "unknown command `{}`",
+            command.to_string_lossy()
+        ))),
     };
 
     match result {

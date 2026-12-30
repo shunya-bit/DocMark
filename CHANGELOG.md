@@ -4,9 +4,15 @@ All notable changes are listed here. DocMark's AST JSON schema is frozen at vers
 
 ## Unreleased
 
-### Planned / known limitations
+## 0.1.2 (2026-12-31)
 
-- Non-UTF-8 command-line filenames are deferred to `0.1.1` / `0.2.0` (tracked as `M9` in the audit report).
+### Fixed
+
+- **Parser (`docmark-core`, M4, M5):** Keep nested `@meta` inside quotes as plain paragraph text and stop unclosed late `@meta` blocks at blank or non-`key:` lines.
+- **CLI (`docmark-cli`, M8, M9, L1, L10):** Preserve raw `OsString`/`PathBuf` filenames via `docmark_cli::run_os`, escape Unicode bidi override/isolate characters (`U+202A–202E`, `U+2066–2069`) in terminal output, ignore `BrokenPipe` while preserving problem exit codes, and detect same-file hardlinks on Unix.
+- **LSP (`docmark-lsp`, M1, M2, M3, M6, L3, L4, L5, L11):** Return `-32700` on malformed JSON bodies without exiting, drain oversized messages without dropping open documents, walk container blocks recursively in `documentSymbol`, refuse colliding IDs and handle escaped link targets in `rename`, pick the smallest matching span in `hover` (so block-wide `DM050` no longer hides inline link hover), add `textEdit` to `:::` completions, and return `-32600` for requests sent after `shutdown`.
+- **Habits (`docmark-core`, L7, L8):** Match HTML tag names case-insensitively, avoid flagging prose like `a <b and c> d`, and detect relative-path reference link definitions.
+- **Repo & CI (L2, L12):** Update `.gitattributes` to `*.dmk`, read the release version from `Cargo.toml` in `release.yml`, and assert tag consistency with `Cargo.toml`.
 
 ## 0.1.1 (2026-12-28)
 
