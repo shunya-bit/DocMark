@@ -111,6 +111,7 @@ fn read_bounded_line<R: BufRead>(
 
 pub(crate) enum IncomingMessage {
     Request(Request),
+    ParseError(String),
     Oversized,
     Eof,
 }
@@ -136,7 +137,7 @@ fn read_content_length<R: BufRead>(reader: &mut R) -> io::Result<Option<usize>> 
 
         let header = std::str::from_utf8(&raw_line)
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid UTF-8 in header"))?;
-        let trimmed = header.trim_end_matches(&['\r', '\n'][..]);
+        let trimmed = header.trim_end_matches(['\r', '\n']);
         if trimmed.is_empty() {
             break;
         }
@@ -205,9 +206,10 @@ pub(crate) fn read_message_or_skip<R: BufRead>(reader: &mut R) -> io::Result<Inc
     let mut body = vec![0u8; len];
     reader.read_exact(&mut body)?;
 
-    let req = serde_json::from_slice::<Request>(&body)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    Ok(IncomingMessage::Request(req))
+    match serde_json::from_slice::<Request>(&body) {
+        Ok(req) => Ok(IncomingMessage::Request(req)),
+        Err(e) => Ok(IncomingMessage::ParseError(format!("parse error: {e}"))),
+    }
 }
 
 /// Serialize `msg` as JSON and write it to `writer` with `Content-Length` framing.
@@ -221,7 +223,6 @@ pub fn write_message<W: Write, T: Serialize>(writer: &mut W, msg: &T) -> io::Res
 
 #[cfg(test)]
 mod tests {
-
     use super::*;
     use serde_json::json;
 

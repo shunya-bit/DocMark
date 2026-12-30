@@ -41,17 +41,26 @@ impl Server {
     pub fn run<R: BufRead, W: Write>(&mut self, reader: &mut R, writer: &mut W) -> io::Result<()> {
         loop {
             match read_message_or_skip(reader)? {
+                IncomingMessage::Eof => break,
+                IncomingMessage::Oversized => {
+                    write_message(
+                        writer,
+                        &Response::err(
+                            Value::Null,
+                            -32600,
+                            "message exceeds maximum allowed size (8 MiB)",
+                        ),
+                    )?;
+                }
+                IncomingMessage::ParseError(msg) => {
+                    write_message(writer, &Response::err(Value::Null, -32700, msg))?;
+                }
                 IncomingMessage::Request(req) => {
-                    if self.handle_message(req, writer)? {
+                    let should_exit = self.handle_message(req, writer)?;
+                    if should_exit {
                         break;
                     }
                 }
-                IncomingMessage::Oversized => {
-                    // We cannot tell which document was updated, so drop all cached copies.
-                    self.documents.clear();
-                    self.total_bytes = 0;
-                }
-                IncomingMessage::Eof => break,
             }
         }
         Ok(())
