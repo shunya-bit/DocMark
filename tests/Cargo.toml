@@ -90,3 +90,7 @@ path = "suite/release_tests.rs"
 [[test]]
 name = "list_blocks"
 path = "suite/list_blocks_tests.rs"
+
+[[test]]
+name = "import"
+path = "suite/import_tests.rs"
