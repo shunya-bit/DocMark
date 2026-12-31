@@ -27,6 +27,7 @@ COMMANDS:
     check <path>...      Find problems in files or folders (use - for standard input)
     html <file>          Render a file as HTML
     ast <file>           Print the document tree as JSON
+    import <file>        Convert a Markdown file to DocMark (.dmk)
     explain [CODE]       Explain an error code, e.g. `docmark explain DM010`
     help                 Show this message
 
@@ -35,6 +36,7 @@ OPTIONS:
     html:   -o, --output <file>    Write to a file instead of standard output
             --fragment             Only the body content, not a full page
     ast:    --compact              Print the JSON on one line
+    import: -o, --output <file>    Write to a file instead of standard output
     -h, --help                     Show this message
     -V, --version                  Show the version
 
@@ -89,6 +91,7 @@ pub fn run_os(
         Some("check") => commands::check(rest, stdin, out, err),
         Some("html") => commands::html(rest, stdin, out, err),
         Some("ast") => commands::ast(rest, stdin, out, err),
+        Some("import") => commands::import(rest, stdin, out, err),
         Some("explain") => commands::explain(rest, out),
         Some("help" | "-h" | "--help") => Err(CliError::Help),
         Some("-V" | "--version" | "version") => {

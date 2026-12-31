@@ -9,6 +9,7 @@ pub mod ast;
 pub mod diagnostic;
 pub mod habits;
 pub mod html;
+pub mod import;
 pub mod inline;
 pub mod lexer;
 pub mod parser;
@@ -23,6 +24,7 @@ pub use ast::{
 pub use diagnostic::{Code, Diagnostic, Severity};
 pub use habits::find_markdown_habits;
 pub use html::{render_html, render_html_with, HtmlOptions};
+pub use import::import_markdown;
 pub use inline::parse_inlines;
 pub use lexer::{lex, Line, LineKind};
 pub use parser::{check_source_len, parse, try_parse, SourceTooLarge, MAX_SOURCE_BYTES};

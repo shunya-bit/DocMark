@@ -1,7 +1,9 @@
 //! The commands: `check`, `html`, `ast` and `explain`.
 
 use crate::{CliError, EXIT_FAILURE, EXIT_OK, EXIT_PROBLEMS};
-use docmark_core::{check as check_source, render_html_with, Code, Diagnostic, HtmlOptions};
+use docmark_core::{
+    check as check_source, import_markdown, render_html_with, Code, Diagnostic, HtmlOptions,
+};
 use docmark_core::{LineIndex, Severity};
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -443,6 +445,38 @@ pub fn explain(args: &[OsString], out: &mut dyn Write) -> Result<u8, CliError> {
             writeln!(out, "{code}: {}\n\n{}", code.title(), code.explanation())?;
         }
         _ => return Err(CliError::Usage("`explain` takes at most one code".into())),
+    }
+    Ok(EXIT_OK)
+}
+
+/// `docmark import <file> [-o <file>]`
+pub fn import(
+    args: &[OsString],
+    stdin: &mut dyn Read,
+    out: &mut dyn Write,
+    _err: &mut dyn Write,
+) -> Result<u8, CliError> {
+    let args = parse_args(args, &[], true)?;
+    let path = single_path(&args, "import")?;
+    if let Some(file) = &args.output {
+        if path != Path::new("-") && is_same_file(path, file) {
+            return Err(CliError::Failure(
+                "output would overwrite the input file".into(),
+            ));
+        }
+    }
+    let source = read_source(path, stdin)?;
+    let converted = import_markdown(&source);
+    match &args.output {
+        Some(file) => fs::write(file, converted)
+            .map_err(|e| CliError::Failure(format!("cannot write {}: {e}", file.display())))?,
+        None => {
+            if let Err(e) = out.write_all(converted.as_bytes()) {
+                if e.kind() != io::ErrorKind::BrokenPipe {
+                    return Err(CliError::Io(e));
+                }
+            }
+        }
     }
     Ok(EXIT_OK)
 }
