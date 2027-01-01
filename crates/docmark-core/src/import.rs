@@ -4,7 +4,7 @@
 //! reported by `DM060` while leaving valid DocMark blocks and inline code
 //! spans untouched.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Convert a Markdown string into DocMark (`.dmk`) syntax.
 ///
@@ -329,22 +329,54 @@ fn escape_attr_value(s: &str) -> String {
     s.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
+fn find_cached(
+    line: &str,
+    needle: u8,
+    from: usize,
+    cache: &mut Option<Option<usize>>,
+) -> Option<usize> {
+    match *cache {
+        Some(None) => return None,
+        Some(Some(pos)) if pos >= from => return Some(pos),
+        _ => {}
+    }
+    let found = line
+        .as_bytes()
+        .get(from..)
+        .and_then(|slice| slice.iter().position(|&b| b == needle))
+        .map(|rel| from + rel);
+    *cache = Some(found);
+    found
+}
+
 /// Convert inline Markdown habits while leaving inline code spans untouched.
 fn convert_inlines(line: &str, refs: &HashMap<String, String>) -> String {
     let bytes = line.as_bytes();
     let mut out = String::with_capacity(line.len());
     let mut i = 0usize;
 
+    // Negative/forward caches so unclosed delimiters never rescan the line O(n^2).
+    let mut next_gt: Option<Option<usize>> = None;
+    let mut next_rb: Option<Option<usize>> = None;
+    let mut next_rp: Option<Option<usize>> = None;
+    let mut no_close_us1 = false;
+    let mut no_close_us2 = false;
+    let mut failed_bt_runs: Option<HashSet<usize>> = None;
+
     while i < bytes.len() {
         // Leave inline code spans untouched.
         if bytes[i] == b'`' {
             let run = bytes[i..].iter().take_while(|&&b| b == b'`').count();
             let fence = &line[i..i + run];
-            if let Some(close_rel) = find_matching_backticks(&line[i + run..], run) {
-                let end = i + run + close_rel + run;
-                out.push_str(&line[i..end]);
-                i = end;
-                continue;
+            let already_failed = failed_bt_runs.as_ref().is_some_and(|s| s.contains(&run));
+            if !already_failed {
+                if let Some(close_rel) = find_matching_backticks(&line[i + run..], run) {
+                    let end = i + run + close_rel + run;
+                    out.push_str(&line[i..end]);
+                    i = end;
+                    continue;
+                }
+                failed_bt_runs.get_or_insert_with(HashSet::new).insert(run);
             }
             out.push_str(fence);
             i += run;
@@ -362,11 +394,11 @@ fn convert_inlines(line: &str, refs: &HashMap<String, String>) -> String {
 
         // Autolinks: <https://...>, <http://...>, <user@domain.tld>
         if bytes[i] == b'<' {
-            if let Some(end_rel) = line[i + 1..].find('>') {
-                let inner = &line[i + 1..i + 1 + end_rel];
+            if let Some(gt) = find_cached(line, b'>', i + 1, &mut next_gt) {
+                let inner = &line[i + 1..gt];
                 if let Some(link) = convert_autolink(inner) {
                     out.push_str(&link);
-                    i += end_rel + 2;
+                    i = gt + 1;
                     continue;
                 }
             }
@@ -376,15 +408,14 @@ fn convert_inlines(line: &str, refs: &HashMap<String, String>) -> String {
         if bytes[i] == b'[' || (bytes[i] == b'!' && bytes.get(i + 1) == Some(&b'[')) {
             let is_image = bytes[i] == b'!';
             let bracket = if is_image { i + 1 } else { i };
-            if let Some(close_b_rel) = line[bracket + 1..].find(']') {
-                let close_b = bracket + 1 + close_b_rel;
+            if let Some(close_b) = find_cached(line, b']', bracket + 1, &mut next_rb) {
                 let label = &line[bracket + 1..close_b];
                 let after = close_b + 1;
 
                 // Inline link/image: [label](url "title")
                 if bytes.get(after) == Some(&b'(') {
-                    if let Some(close_p_rel) = line[after + 1..].find(')') {
-                        let inner = &line[after + 1..after + 1 + close_p_rel];
+                    if let Some(close_p) = find_cached(line, b')', after + 1, &mut next_rp) {
+                        let inner = &line[after + 1..close_p];
                         if let Some(url) = strip_link_title(inner) {
                             if is_image {
                                 out.push('!');
@@ -394,7 +425,7 @@ fn convert_inlines(line: &str, refs: &HashMap<String, String>) -> String {
                             out.push_str("](");
                             out.push_str(url);
                             out.push(')');
-                            i = after + 1 + close_p_rel + 1;
+                            i = close_p + 1;
                             continue;
                         }
                     }
@@ -402,8 +433,8 @@ fn convert_inlines(line: &str, refs: &HashMap<String, String>) -> String {
 
                 // Reference link: [text][ref] or [ref][]
                 if !is_image && bytes.get(after) == Some(&b'[') {
-                    if let Some(close_r_rel) = line[after + 1..].find(']') {
-                        let ref_key = &line[after + 1..after + 1 + close_r_rel];
+                    if let Some(close_r) = find_cached(line, b']', after + 1, &mut next_rb) {
+                        let ref_key = &line[after + 1..close_r];
                         let lookup = if ref_key.is_empty() { label } else { ref_key };
                         if let Some(url) = refs.get(&lookup.to_ascii_lowercase()) {
                             out.push('[');
@@ -411,7 +442,7 @@ fn convert_inlines(line: &str, refs: &HashMap<String, String>) -> String {
                             out.push_str("](");
                             out.push_str(url);
                             out.push(')');
-                            i = after + 1 + close_r_rel + 1;
+                            i = close_r + 1;
                             continue;
                         }
                     }
@@ -441,7 +472,8 @@ fn convert_inlines(line: &str, refs: &HashMap<String, String>) -> String {
                     .chars()
                     .next()
                     .is_some_and(|c| !c.is_whitespace());
-            if opens {
+            let no_more = if run == 1 { no_close_us1 } else { no_close_us2 };
+            if opens && !no_more {
                 if let Some(close_rel) = closing_underscores(&line[i + run..], run) {
                     let inner = &line[i + run..i + run + close_rel];
                     let mark = if run == 1 { "*" } else { "**" };
@@ -450,6 +482,10 @@ fn convert_inlines(line: &str, refs: &HashMap<String, String>) -> String {
                     out.push_str(mark);
                     i += run + close_rel + run;
                     continue;
+                } else if run == 1 {
+                    no_close_us1 = true;
+                } else {
+                    no_close_us2 = true;
                 }
             }
             out.push_str(&line[i..i + run]);

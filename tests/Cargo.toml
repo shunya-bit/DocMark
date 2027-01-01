@@ -94,3 +94,11 @@ path = "suite/list_blocks_tests.rs"
 [[test]]
 name = "import"
 path = "suite/import_tests.rs"
+
+[[test]]
+name = "format"
+path = "suite/format_tests.rs"
+
+[[test]]
+name = "stress"
+path = "suite/stress_tests.rs"

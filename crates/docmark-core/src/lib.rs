@@ -7,6 +7,7 @@
 
 pub mod ast;
 pub mod diagnostic;
+pub mod format;
 pub mod habits;
 pub mod html;
 pub mod import;
@@ -22,6 +23,7 @@ pub use ast::{
     Alignment, Block, CalloutKind, Document, Inline, ListItem, MetaBlock, MetaValue, SCHEMA_VERSION,
 };
 pub use diagnostic::{Code, Diagnostic, Severity};
+pub use format::format_docmark;
 pub use habits::find_markdown_habits;
 pub use html::{render_html, render_html_with, HtmlOptions};
 pub use import::import_markdown;

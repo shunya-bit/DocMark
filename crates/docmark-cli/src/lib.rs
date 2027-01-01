@@ -25,6 +25,7 @@ USAGE:
 
 COMMANDS:
     check <path>...      Find problems in files or folders (use - for standard input)
+    fmt <path>...        Format DocMark (.dmk) files in place
     html <file>          Render a file as HTML
     ast <file>           Print the document tree as JSON
     import <file>        Convert a Markdown file to DocMark (.dmk)
@@ -37,6 +38,7 @@ OPTIONS:
             --fragment             Only the body content, not a full page
     ast:    --compact              Print the JSON on one line
     import: -o, --output <file>    Write to a file instead of standard output
+    fmt:    --check                Exit with 1 if any file needs formatting
     -h, --help                     Show this message
     -V, --version                  Show the version
 
@@ -93,6 +95,7 @@ pub fn run_os(
         Some("ast") => commands::ast(rest, stdin, out, err),
         Some("import") => commands::import(rest, stdin, out, err),
         Some("explain") => commands::explain(rest, out),
+        Some("fmt") => commands::fmt(rest, stdin, out, err),
         Some("help" | "-h" | "--help") => Err(CliError::Help),
         Some("-V" | "--version" | "version") => {
             writeln!(out, "docmark {}", env!("CARGO_PKG_VERSION"))
