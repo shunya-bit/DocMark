@@ -2,7 +2,8 @@
 
 use crate::{CliError, EXIT_FAILURE, EXIT_OK, EXIT_PROBLEMS};
 use docmark_core::{
-    check as check_source, import_markdown, render_html_with, Code, Diagnostic, HtmlOptions,
+    check as check_source, format_docmark, import_markdown, render_html_with, Code, Diagnostic,
+    HtmlOptions,
 };
 use docmark_core::{LineIndex, Severity};
 use std::ffi::{OsStr, OsString};
@@ -479,6 +480,96 @@ pub fn import(
         }
     }
     Ok(EXIT_OK)
+}
+
+/// `docmark fmt <path>... [--check]`
+pub fn fmt(
+    args: &[OsString],
+    stdin: &mut dyn Read,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<u8, CliError> {
+    let args = parse_args(args, &["--check"], false)?;
+    if args.paths.is_empty() {
+        return Err(CliError::Usage(
+            "`fmt` needs at least one file or folder (or - for standard input)".into(),
+        ));
+    }
+    if args
+        .paths
+        .iter()
+        .filter(|p| p.as_os_str() == OsStr::new("-"))
+        .count()
+        > 1
+    {
+        return Err(CliError::Usage(
+            "standard input (-) can only be given once".into(),
+        ));
+    }
+
+    let check_only = args.has("--check");
+    let mut unreadable = Vec::new();
+    let files = collect_files(&args.paths, &mut unreadable)?;
+    for message in &unreadable {
+        writeln!(err, "error: {}", sanitize_terminal(message))?;
+    }
+    if files.is_empty() {
+        if !unreadable.is_empty() {
+            return Ok(EXIT_FAILURE);
+        }
+        return Err(CliError::Failure("no .dmk files found".into()));
+    }
+
+    let mut changed = 0usize;
+    for path in &files {
+        let source = match read_source(path, stdin) {
+            Ok(source) => source,
+            Err(CliError::Failure(message)) => {
+                writeln!(err, "error: {}", sanitize_terminal(&message))?;
+                unreadable.push(message);
+                continue;
+            }
+            Err(other) => return Err(other),
+        };
+        let formatted = format_docmark(&source);
+        let is_stdin = path == Path::new("-");
+        if is_stdin {
+            if check_only {
+                if formatted != source {
+                    changed += 1;
+                    ignore_pipe(writeln!(err, "would reformat: <stdin>"))?;
+                }
+            } else if let Err(e) = out.write_all(formatted.as_bytes()) {
+                if e.kind() != io::ErrorKind::BrokenPipe {
+                    return Err(CliError::Io(e));
+                }
+            }
+            continue;
+        }
+        if formatted != source {
+            changed += 1;
+            if check_only {
+                ignore_pipe(writeln!(
+                    err,
+                    "would reformat: {}",
+                    sanitize_terminal(&display(path))
+                ))?;
+            } else {
+                fs::write(path, formatted).map_err(|e| {
+                    CliError::Failure(format!("cannot write {}: {e}", path.display()))
+                })?;
+            }
+        }
+    }
+
+    if !unreadable.is_empty() {
+        return Ok(EXIT_FAILURE);
+    }
+    Ok(if check_only && changed > 0 {
+        EXIT_PROBLEMS
+    } else {
+        EXIT_OK
+    })
 }
 
 #[cfg(test)]
